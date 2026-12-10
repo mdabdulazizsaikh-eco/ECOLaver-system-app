@@ -400,7 +400,7 @@
       r.start(); toast('Speak now...');
     });
   }
-  async function speak(text) {
+  async function phoneSpeak(text) {
     const v = NATIVE && plug('Voice');
     try {
       if (v) await v.speak({ text, lang: 'bn-IN' });
@@ -427,11 +427,248 @@
   }
   function voiceCard(b) {
     const amount = u => [u.size ? qf(u.size.v) + ' ' + u.size.unit : '', u.count ? '× ' + qf(u.count) : ''].filter(Boolean).join(' ');
-    return '<div class="card"><button class="btn gold block" data-act="voiceBill">🎤 Speak the bill</button>' +
+    return '<div class="card"><button class="btn gold block" data-act="guideStart">🗣 বিল করো (কথায় কথায়)</button><button class="btn block" style="margin-top:10px" data-act="voiceBill">🎤 Speak the bill (one sentence)</button>' +
       '<div class="seg" style="margin-top:10px">' + [['bn-IN', 'বাংলা'], ['en-IN', 'English']].map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="voiceLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
       (b.heard ? '<p class="mut" style="font-size:13px;margin-top:10px">Heard: ' + esc(b.heard) + '</p>' : '<p class="mut" style="font-size:13px;margin-top:10px">Say: নাম রহিম, নম্বর 98..., খেজুর 500 গ্রাম, মধু 250 গ্রাম</p>') +
       (b.vnotes || []).map(n => '<div class="note" style="margin:8px 0 0">' + esc(n) + '</div>').join('') +
       (b.unknown || []).map((u, i) => '<div class="note red" style="margin:8px 0 0">Not added: <b>' + esc(u.phrase) + '</b> ' + esc(amount(u)) + (u.why ? '<br>' + esc(u.why) : '') + '<br><button class="btn sm ghost" style="margin-top:6px" data-act="voicePick" data-i="' + i + '">Choose item</button></div>').join('') + '</div>';
+  }
+
+  /* ---------- talking bill (conversation) + Gemini voice ---------- */
+  const GVOICES = ['Kore', 'Zephyr', 'Leda', 'Aoede', 'Callirrhoe', 'Autonoe', 'Despina', 'Erinome', 'Laomedeia', 'Achernar', 'Gacrux', 'Pulcherrima', 'Vindemiatrix', 'Sulafat', 'Puck', 'Charon', 'Fenrir', 'Orus', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Algenib', 'Rasalgethi', 'Alnilam', 'Schedar', 'Achird', 'Zubenelgenubi', 'Sadachbia', 'Sadaltager'];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const bnum = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+  const gemOn = () => { const s = D.state.settings; return s.geminiOn !== false && !!(s.geminiKey || '').trim(); };
+  const gcache = new Map();
+  let gplay = null, gwarned = false;
+  function wavUrl(b64, rate) {
+    const bin = atob(b64), n = bin.length, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) buf[44 + i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  async function gemFetch(text, voice, key) {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 25000);
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=' + encodeURIComponent(key), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
+        body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } })
+      });
+      if (!r.ok) throw new Error('Gemini ' + r.status);
+      const j = await r.json();
+      const p = ((((j.candidates || [])[0] || {}).content || {}).parts || []).find(x => x.inlineData || x.inline_data);
+      const d = p && (p.inlineData || p.inline_data);
+      if (!d || !d.data) throw new Error('Gemini sent no audio');
+      const m = /rate=(\d+)/.exec(d.mimeType || d.mime_type || '');
+      return wavUrl(d.data, m ? +m[1] : 24000);
+    } finally { clearTimeout(tm); }
+  }
+  function gemGet(text) {
+    const s = D.state.settings, voice = s.geminiVoice || 'Kore', k = voice + '|' + text;
+    if (!gcache.has(k)) {
+      const p = gemFetch(text, voice, s.geminiKey.trim());
+      gcache.set(k, p);
+      p.catch(() => gcache.delete(k));
+      if (gcache.size > 60) gcache.delete(gcache.keys().next().value);
+    }
+    return gcache.get(k);
+  }
+  function stopSpeak() {
+    if (gplay) { try { gplay.pause(); } catch (e) { } gplay = null; }
+    try { const v = NATIVE && plug('Voice'); if (!v && window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { }
+  }
+  function playUrl(url) {
+    return new Promise((res, rej) => {
+      const a = new Audio(url); gplay = a;
+      a.onended = () => { if (gplay === a) gplay = null; res(); };
+      a.onerror = () => rej(new Error('Could not play the voice'));
+      const p = a.play(); if (p && p.catch) p.catch(rej);
+    });
+  }
+  async function speak(text) {
+    stopSpeak();
+    if (gemOn()) {
+      try { await playUrl(await gemGet(text)); return; }
+      catch (e) { if (!gwarned) { gwarned = true; toast('Gemini voice not working (' + (e.message || e) + '). Using the phone voice.', 1); } }
+    }
+    await phoneSpeak(text);
+    await sleep(500 + text.length * 80);
+  }
+  const G = { token: 0, run: false, btn: null };
+  const STOPW = /(বন্ধ|থামো|থাম |থাম$|বাতিল|cancel|stop)/i;
+  function gui(msg) {
+    let d = document.getElementById('gstat');
+    if (!msg) { if (d) d.remove(); return; }
+    if (!d) {
+      d = document.createElement('div'); d.id = 'gstat';
+      d.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));z-index:70;background:#00552c;color:#fff;border-radius:14px;padding:10px 14px;display:flex;justify-content:space-between;gap:10px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.3);font-weight:600';
+      d.innerHTML = '<span></span><button data-act="guideStop" style="background:#fff;color:#00552c;border:0;border-radius:10px;padding:8px 12px;font-weight:700">⏹ থামাও</button>';
+      document.body.appendChild(d);
+    }
+    d.firstChild.textContent = msg;
+  }
+  /* say a sentence, then listen once (twice if nothing was heard). Returns text, '' (nothing heard) or null (stopped). */
+  async function ask(tok, prompt, next) {
+    gui('🔊 ' + prompt);
+    if (next && gemOn()) gemGet(next).catch(() => { });
+    await speak(prompt);
+    if (tok !== G.token) return null;
+    for (let i = 0; i < 2; i++) {
+      gui('🎤 বলুন…');
+      let t = '';
+      try { t = await listenOnce(voiceLang()); } catch (e) { toast(e.message || 'Could not hear you', 1); return null; }
+      if (tok !== G.token) return null;
+      t = (t || '').trim();
+      if (STOPW.test(t) && t.length < 14) return null;
+      if (t) return t;
+      if (i === 0) { gui('🔊 শুনতে পাইনি'); await speak('শুনতে পাইনি, আবার বলুন।'); if (tok !== G.token) return null; }
+    }
+    return '';
+  }
+  const SKIPW = /(নেই|না|থাক|স্কিপ|skip|দরকার নেই)/;
+  const cleanName = t => t.replace(/(আমার|নাম|হলো|হল|হচ্ছে|হয়|আমি|এর|name|is)/gi, ' ').replace(/[,।.!?]/g, ' ').replace(/\s+/g, ' ').trim();
+  function setCust(name, ph) {
+    const b = S.bill, same = D.state.customers.filter(c => !c.archived && ph && D.digits(c.phone) === ph);
+    b.paid = null;
+    if (same.length === 1) { b.customerId = same[0].id; b.walkName = ''; b.walkPhone = ''; }
+    else { b.customerId = ''; b.walkName = name || b.walkName; b.walkPhone = ph || ''; }
+  }
+  function upiUrl(amount) {
+    const s = D.state.settings;
+    const pn = (s.name || 'ECOLaver').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 18) || 'ECOLaver';
+    return 'upi://pay?pa=' + encodeURIComponent(s.upi.trim()) + '&pn=' + encodeURIComponent(pn) + '&am=' + amount.toFixed(2) + '&cu=INR';
+  }
+  function qrSvg(text) {
+    const m = QR.make(text), q = 3, n = m.length + q * 2;
+    let p = '';
+    m.forEach((row, y) => row.forEach((v, x) => { if (v) p += 'M' + (x + q) + ' ' + (y + q) + 'h1v1h-1z'; }));
+    return '<svg viewBox="0 0 ' + n + ' ' + n + '" style="width:min(78vw,320px);background:#fff;border-radius:12px;display:block;margin:0 auto" shape-rendering="crispEdges"><path d="' + p + '" fill="#000"/></svg>';
+  }
+  /* wait until the money is received: by voice or by the button. true = received, false = cancelled */
+  function waitPaid(tok, rx) {
+    return new Promise(done => {
+      let over = false;
+      const end = v => { if (!over) { over = true; G.btn = null; done(v); } };
+      G.btn = end;
+      (async () => {
+        while (!over) {
+          if (tok !== G.token || !$('.sheet-wrap')) return end(false);
+          let t = '';
+          try { gui('🎤 টাকা পেলে বলুন "পেয়েছি"'); t = await listenOnce(voiceLang()); } catch (e) { await sleep(1500); continue; }
+          if (over) return;
+          if (tok !== G.token) return end(false);
+          t = (t || '').trim();
+          if (STOPW.test(t) && t.length < 14) return end(false);
+          if (rx.test(t)) return end(true);
+          await sleep(300);
+        }
+      })();
+    });
+  }
+  async function guideRun() {
+    if (G.run) return;
+    const tok = ++G.token; G.run = true;
+    const fin = () => { if (tok === G.token) { G.run = false; gui(''); } };
+    try {
+      if (cur.n !== 'bill') { S.bill = null; go('bill', {}, true); }
+      if (!S.bill) S.bill = newBill({});
+      /* 1. wait for "বিল করো" */
+      let t = await ask(tok, 'বলুন, বিল করো।', 'ঠিক আছে, নাম বলুন।');
+      if (t === null) return fin();
+      if (!/বিল|bill/i.test(t)) {
+        t = await ask(tok, 'বিল করতে বলুন, বিল করো।');
+        if (t === null || !/বিল|bill/i.test(t)) { if (t !== null) toast('বিল শুরু হয়নি', 1); return fin(); }
+      }
+      S.bill = newBill({}); draw(true);
+      /* 2. name */
+      let name = '';
+      t = await ask(tok, 'ঠিক আছে, নাম বলুন।', 'মোবাইল নম্বর বলুন।');
+      if (t === null) return fin();
+      if (t && !SKIPW.test(t.replace(/(নাম|আমার)/g, ''))) name = cleanName(t);
+      S.bill.walkName = name; draw(true);
+      /* 3. mobile number */
+      let ph = '';
+      let ptxt = 'মোবাইল নম্বর বলুন।';
+      for (let i = 0; i < 3; i++) {
+        t = await ask(tok, ptxt, i === 0 ? 'আইটেম বলুন। শেষ হলে, শেষ বলুন।' : null);
+        if (t === null) return fin();
+        if (!t || SKIPW.test(t)) break;
+        const r = window.VoiceBill.parse('নম্বর ' + t, D.state.items, D.state.settings.voiceNames);
+        if (r.phone) { ph = r.phone; break; }
+        ptxt = 'নম্বরটা বুঝতে পারিনি। ১০ সংখ্যার নম্বর আবার বলুন।';
+      }
+      if (ph && !name) {
+        const old = D.state.customers.find(c => !c.archived && D.digits(c.phone) === ph);
+        if (!old) {
+          t = await ask(tok, 'নামটা আবার বলুন।');
+          if (t === null) return fin();
+          name = t ? cleanName(t) : '';
+          if (!name) name = 'Customer';
+        }
+      }
+      setCust(name, ph); draw(true);
+      /* 4. items */
+      let said = 0, iprompt = 'আইটেম বলুন। শেষ হলে, শেষ বলুন।';
+      for (let round = 0; round < 25; round++) {
+        t = await ask(tok, iprompt);
+        if (t === null) return fin();
+        const done = /(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/.test(t);
+        const body = t.replace(/(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/g, ' ');
+        if (body.trim()) {
+          const r = window.VoiceBill.parse(body, D.state.items, D.state.settings.voiceNames);
+          r.lines.forEach(l => { addVoiceLine(l); said++; });
+          S.bill.heard = t; S.bill.vnotes = r.notes; S.bill.unknown = r.unknown; draw(true);
+          if (r.unknown.length) {
+            await speak(r.unknown.map(u => u.phrase).join(', ') + ' পাইনি। স্ক্রিনে বেছে নিন।');
+            if (tok !== G.token) return fin();
+          }
+        }
+        if (done && calcBill(S.bill).n) break;
+        if (done) { iprompt = 'কোনো আইটেম পাইনি। আইটেম বলুন।'; continue; }
+        iprompt = 'আর কী? শেষ হলে, শেষ বলুন।';
+      }
+      const c = calcBill(S.bill);
+      if (!c.n) { await speak('কোনো আইটেম নেই, বিল বন্ধ করলাম।'); return fin(); }
+      /* 5. bill ready -> payment method */
+      const due = Math.round(c.paid * 100) / 100;
+      let method = '';
+      for (let i = 0; i < 3 && !method; i++) {
+        t = await ask(tok, (i === 0 ? 'বিল হয়েছে। মোট ' + bnum(Math.round(c.total)) + ' টাকা। ' : '') + 'পেমেন্ট ক্যাশ না ইউপিআই?');
+        if (t === null) return fin();
+        if (/(ক্যাশ|নগদ|cash)/i.test(t)) method = 'Cash';
+        else if (/(ইউ\s?পি\s?আই|upi|কিউ\s?আর|qr|ফোন\s?পে|গুগল\s?পে|পে\s?টি\s?এম|স্ক্যান)/i.test(t)) method = 'UPI';
+      }
+      if (!method) { await speak('পেমেন্টের ধরন বুঝতে পারিনি। স্ক্রিন থেকে বেছে সেভ করুন।'); return fin(); }
+      if (method === 'UPI' && !(D.state.settings.upi || '').trim()) { await speak('সেটিংসে ইউপিআই আইডি বসানো নেই, তাই ক্যাশ ধরছি।'); method = 'Cash'; }
+      S.bill.method = method; draw(true);
+      let paid = true;
+      if (due > 0.005) {
+        if (method === 'Cash') {
+          openSheet('<h2>💵 ক্যাশ নিন: ' + money(due) + '</h2><button class="btn primary block" data-act="guidePaid">টাকা পেয়েছি ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="guideStop">বাতিল</button>');
+          gui('🔊 ক্যাশ কালেক্ট করুন');
+          await speak('ক্যাশ কালেক্ট করুন।');
+          if (tok !== G.token) { closeSheet(); return fin(); }
+          paid = await waitPaid(tok, /(হয়েছে|হয়ে গেছে|কালেক্ট|পেয়েছি|নিয়েছি|হ্যাঁ|হাঁ|ঠিক আছে|ওকে|ok|পেমেন্ট|এসেছে|এসে গেছে|দিয়েছে)/i);
+        } else {
+          let svg = '';
+          try { svg = qrSvg(upiUrl(due)); } catch (e) { svg = ''; }
+          if (!svg) { await speak('কিউআর বানাতে পারিনি। ইউপিআই আইডি ঠিক আছে কিনা সেটিংসে দেখুন।'); return fin(); }
+          openSheet('<h2>📲 ইউপিআই: ' + money(due) + '</h2>' + svg + '<p class="mut" style="text-align:center;margin:10px 0">' + esc(D.state.settings.upi) + '</p><button class="btn primary block" data-act="guidePaid">পেমেন্ট এসেছে ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="guideStop">বাতিল</button>');
+          gui('🔊 পেমেন্ট করুন');
+          await speak('অনুগ্রহ করে পেমেন্ট করুন।');
+          if (tok !== G.token) { closeSheet(); return fin(); }
+          paid = await waitPaid(tok, /(হয়েছে|হয়ে গেছে|এসেছে|এসে গেছে|পেয়েছি|পেমেন্ট|দিয়েছে|ঠিক আছে|হ্যাঁ|ওকে|ok)/i);
+        }
+        closeSheet();
+        if (!paid) { toast('বিল সেভ হয়নি, বাতিল হয়েছে', 1); return fin(); }
+      }
+      /* 6. save the bill (this also says thank you) */
+      gui('');
+      await ACT.billSave();
+    } catch (e) { toast(e.message || 'Something went wrong', 1); closeSheet(); }
+    fin();
   }
 
   /* ---------- paper (invoice view / print) ---------- */
@@ -473,7 +710,7 @@
     const tile = (n, icon, label, cls, sub) => '<button class="tile ' + (cls || '') + '" data-act="goto" data-n="' + n + '">' + ic(icon) + '<span>' + label + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</button>';
     return top(s.name, s.tagline, { home: true }) + '<div class="page stagger">' +
       '<div class="hero"><small>Today\'s sales</small><div class="big" data-count="' + t.todaySales + '">' + money(t.todaySales) + '</div><div class="sub"><span>' + pl(t.todayBills, 'bill') + '</span><span>Profit ' + money(t.todayProfit) + '</span></div></div>' +
-      '<div class="tiles">' + tile('bill', 'receipt', 'New Bill', 'gold') + tile('pack', 'pack', 'Pack Products') + tile('stock', 'box', 'Stock') +
+      '<button class="btn gold block" style="margin-bottom:12px" data-act="guideStart">🗣 বিল করো (কথায় কথায়)</button><div class="tiles">' + tile('bill', 'receipt', 'New Bill', 'gold') + tile('pack', 'pack', 'Pack Products') + tile('stock', 'box', 'Stock') +
       tile('orders', 'clip', 'Orders', '', t.pendingOrders ? t.pendingOrders + ' waiting' : '') + tile('invoices', 'receipt', 'All Bills') + tile('cards', 'users', 'Family Cards', 'gold') + tile('reports', 'chart', 'Reports') + '</div>' +
       (start ? '<div class="card"><h3>How to start</h3>' +
         [['1', 'Buy Stock', 'Stock page > Buy stock. Raw material first, then packaging', 'buyMenu'], ['2', 'Pack Products', 'Turn raw material into packets', 'pack'], ['3', 'New Bill', 'Sell and print the bill', 'bill']]
@@ -1166,6 +1403,7 @@
       '<button class="btn primary block" data-act="setSave">Save</button></div>' +
       (NATIVE ? '<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
       '<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
+      '<div class="card"><h3>Gemini voice</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + GVOICES.map(v => '<option' + ((s.geminiVoice || 'Kore') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
       '<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
       '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
       '<div class="card"><h3>Danger zone</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Testing is over? Clear everything and start fresh.</p><button class="btn danger block" data-act="resetAll">Delete all business data</button><button class="btn ghost block" style="margin-top:8px" data-act="resetAll" data-full="1">Delete everything (including company details)</button></div></div>';
@@ -1237,6 +1475,11 @@
       });
     },
     voiceTest() { speak(thanksText('রহিম')); },
+    guideStart() { guideRun(); },
+    guideStop() { G.token++; G.run = false; gui(''); stopSpeak(); if (G.btn) G.btn(false); closeSheet(); },
+    guidePaid() { if (G.btn) G.btn(true); },
+    gvSave() { D.saveSettings({ geminiKey: $('#g-key').value.trim(), geminiVoice: $('#g-voice').value, geminiOn: $('#g-on').checked }); gcache.clear(); gwarned = false; toast('Saved'); },
+    gvTest() { ACT.gvSave(); speak('নমস্কার, আমি আপনার ECOLaver সহকারী। বিল করতে বলুন, বিল করো।'); },
     voiceSave() { D.saveSettings({ thanksOn: $('#v-on').checked, thanksMsg: $('#v-msg').value.trim() || THANKS }); toast('Saved'); draw(true); },
     billCust() { pickPerson('customers', id => { S.bill.customerId = id; S.bill.paid = null; draw(true); }); },
     billClear() { S.bill = null; draw(); },

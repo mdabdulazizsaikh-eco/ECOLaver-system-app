@@ -1,7 +1,10 @@
-/* Tiny QR code maker: version 1, error level L, text up to 17 characters (enough for a mobile number). */
+/* Small QR code maker: versions 1-6, error level L, byte mode (up to 134 characters). Used for phone numbers and UPI payments. */
 (function (root) {
   'use strict';
-  const N = 21, DATA_CW = 19, ECC_CW = 7;
+  /* version -> [data codewords per block, ec codewords per block, blocks] */
+  const VER = [null, [19, 7, 1], [34, 10, 1], [55, 15, 1], [80, 20, 1], [108, 26, 1], [68, 18, 2]];
+  const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34]];
+  const MAXBYTES = [0, 17, 32, 53, 78, 106, 134];
   const EXP = new Array(512), LOG = new Array(256);
   (function () { let x = 1; for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11d; } for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255]; })();
   const mul = (a, b) => (a && b) ? EXP[LOG[a] + LOG[b]] : 0;
@@ -9,30 +12,39 @@
   function rsEcc(data, deg) { const g = rsGen(deg), r = new Array(deg).fill(0); data.forEach(b => { const f = b ^ r.shift(); r.push(0); for (let i = 0; i < deg; i++) r[i] ^= mul(g[i + 1], f); }); return r; }
   function make(text) {
     const bytes = Array.from(unescape(encodeURIComponent(String(text))), c => c.charCodeAt(0));
-    if (bytes.length > 17) throw new Error('QR text too long');
+    let ver = 1;
+    while (ver <= 6 && bytes.length > MAXBYTES[ver]) ver++;
+    if (ver > 6) throw new Error('QR text too long');
+    const dcw = VER[ver][0], ecw = VER[ver][1], nb = VER[ver][2], total = dcw * nb;
     let bits = [];
     const put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
     put(4, 4); put(bytes.length, 8); bytes.forEach(b => put(b, 8));
-    put(0, Math.min(4, DATA_CW * 8 - bits.length));
+    put(0, Math.min(4, total * 8 - bits.length));
     while (bits.length % 8) bits.push(0);
     const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(parseInt(bits.slice(i, i + 8).join(''), 2));
-    for (let p = 0xec; cw.length < DATA_CW; p ^= 0xec ^ 0x11) cw.push(p);
-    const all = cw.concat(rsEcc(cw, ECC_CW));
+    for (let p = 0xec; cw.length < total; p ^= 0xec ^ 0x11) cw.push(p);
+    const blocks = [], eccs = [];
+    for (let b = 0; b < nb; b++) { const d = cw.slice(b * dcw, (b + 1) * dcw); blocks.push(d); eccs.push(rsEcc(d, ecw)); }
+    const all = [];
+    for (let i = 0; i < dcw; i++) blocks.forEach(d => all.push(d[i]));
+    for (let i = 0; i < ecw; i++) eccs.forEach(e => all.push(e[i]));
     const stream = []; all.forEach(b => { for (let i = 7; i >= 0; i--) stream.push((b >>> i) & 1); });
-    const best = (() => {
-      let bestM = null, bestP = 1e9;
-      for (let mask = 0; mask < 8; mask++) { const m = build(stream, mask), p = penalty(m); if (p < bestP) { bestP = p; bestM = m; } }
-      return bestM;
-    })();
-    return best;
+    let bestM = null, bestP = 1e9;
+    for (let mask = 0; mask < 8; mask++) { const m = build(ver, stream, mask), p = penalty(m); if (p < bestP) { bestP = p; bestM = m; } }
+    return bestM;
   }
-  function build(stream, mask) {
-    const m = [], fn = [];
+  function build(ver, stream, mask) {
+    const N = 17 + ver * 4, m = [], fn = [];
     for (let i = 0; i < N; i++) { m.push(new Array(N).fill(false)); fn.push(new Array(N).fill(false)); }
     const set = (r, c, v) => { m[r][c] = v; fn[r][c] = true; };
     const finder = (r0, c0) => { for (let dr = -1; dr <= 7; dr++) for (let dc = -1; dc <= 7; dc++) { const r = r0 + dr, c = c0 + dc; if (r < 0 || c < 0 || r >= N || c >= N) continue; const d = Math.max(Math.abs(dr - 3), Math.abs(dc - 3)); set(r, c, d !== 2 && d !== 4); } };
     finder(0, 0); finder(0, N - 7); finder(N - 7, 0);
     for (let i = 8; i < N - 8; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    const al = ALIGN[ver];
+    al.forEach(r => al.forEach(c => {
+      if (fn[r][c]) return;
+      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) set(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+    }));
     set(N - 8, 8, true);
     for (let i = 0; i < 9; i++) { fn[8][i] = true; fn[i][8] = true; }
     for (let i = 0; i < 8; i++) { fn[8][N - 1 - i] = true; fn[N - 1 - i][8] = true; }
@@ -60,6 +72,7 @@
     return m;
   }
   function penalty(m) {
+    const N = m.length;
     let p = 0;
     for (let a = 0; a < N; a++) for (const row of [true, false]) {
       let run = 1;
@@ -70,6 +83,6 @@
     p += Math.floor(Math.abs(dark * 20 - N * N * 10) / (N * N)) * 10;
     return p;
   }
-  root.QR = { make, size: N };
+  root.QR = { make };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.QR;
 })(typeof window !== 'undefined' ? window : globalThis);
