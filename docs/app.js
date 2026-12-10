@@ -354,7 +354,7 @@
   }
 
   /* ---------- BILL ---------- */
-  function newBill(o) { return { customerId: o.customerId || '', walkName: '', lines: [], discount: '', paid: null, method: 'Cash', orderId: '', note: '' }; }
+  function newBill(o) { return { customerId: o.customerId || '', walkName: '', walkPhone: '', lines: [], discount: '', paid: null, method: 'Cash', orderId: '', note: '' }; }
   function calcBill(b) {
     const ls = b.lines.filter(l => l.itemId && num(l.qty) > 0);
     const sub = D.r2(D.sum(ls.map(l => num(l.qty) * num(l.rate))));
@@ -380,6 +380,59 @@
       (c.cust ? '<div class="r"><span>' + esc(c.cust.name) + ' will ' + (c.newBal > 0 ? 'owe' : 'have advance') + '</span><b>' + money(Math.abs(c.newBal)) + '</b></div>' : '');
   }
   const methodSeg = (d, cur2) => '<div class="seg">' + ['Cash', 'UPI', 'Card'].map(m => '<button class="' + (cur2 === m ? 'on' : '') + '" data-act="method" data-d="' + d + '" data-v="' + m + '">' + m + '</button>').join('') + '</div>';
+
+  /* ---------- voice billing ---------- */
+  const THANKS = 'ধন্যবাদ {name}, আবার আসবেন।';
+  const voiceLang = () => D.state.settings.voiceLang || 'bn-IN';
+  const voiceOn = k => D.state.settings[k] !== false;
+  const thanksText = name => (D.state.settings.thanksMsg || THANKS).replace('{name}', name || '').replace(/\s+([,।!.])/g, '$1').replace(/\s+/g, ' ').trim();
+  function listenOnce(lang) {
+    const v = NATIVE && plug('Voice');
+    if (v) return v.listen({ lang }).then(r => r.text || '');
+    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!R) return Promise.reject(new Error('Voice is not available here'));
+    return new Promise((res, rej) => {
+      const r = new R(); let out = '';
+      r.lang = lang;
+      r.onresult = e => { out = e.results[0][0].transcript; };
+      r.onerror = e => rej(new Error('Could not hear you (' + e.error + ')'));
+      r.onend = () => res(out);
+      r.start(); toast('Speak now...');
+    });
+  }
+  async function speak(text) {
+    const v = NATIVE && plug('Voice');
+    try {
+      if (v) await v.speak({ text, lang: 'bn-IN' });
+      else if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(text); u.lang = 'bn-IN'; speechSynthesis.cancel(); speechSynthesis.speak(u); }
+    } catch (e) { toast(e.message || 'Could not speak', 1); }
+  }
+  function applyVoice(text) {
+    const b = S.bill, r = window.VoiceBill.parse(text, D.state.items, D.state.settings.voiceNames);
+    const ph = r.phone, same = D.state.customers.filter(c => !c.archived && (ph ? D.digits(c.phone) === ph : (r.name && D.nk(c.name) === D.nk(r.name))));
+    if (!b.orderId && (ph || r.name)) {
+      b.paid = null;
+      if (same.length === 1) { b.customerId = same[0].id; b.walkName = ''; b.walkPhone = ''; }
+      else { b.customerId = ''; b.walkName = r.name || b.walkName; b.walkPhone = ph || b.walkPhone; }
+    }
+    r.lines.forEach(l => addVoiceLine(l));
+    b.heard = text; b.vnotes = r.notes; b.unknown = r.unknown;
+    draw(true);
+    if (!r.lines.length && !r.unknown.length && !ph && !r.name) toast('Nothing understood, please say it again', 1);
+  }
+  function addVoiceLine(l) {
+    const ex = S.bill.lines.find(x => x.itemId === l.itemId && x.unit === l.unit);
+    if (ex) ex.qty = String(D.r3(num(ex.qty) + num(l.qty)));
+    else S.bill.lines.push(l);
+  }
+  function voiceCard(b) {
+    const amount = u => [u.size ? qf(u.size.v) + ' ' + u.size.unit : '', u.count ? '× ' + qf(u.count) : ''].filter(Boolean).join(' ');
+    return '<div class="card"><button class="btn gold block" data-act="voiceBill">🎤 Speak the bill</button>' +
+      '<div class="seg" style="margin-top:10px">' + [['bn-IN', 'বাংলা'], ['en-IN', 'English']].map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="voiceLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+      (b.heard ? '<p class="mut" style="font-size:13px;margin-top:10px">Heard: ' + esc(b.heard) + '</p>' : '<p class="mut" style="font-size:13px;margin-top:10px">Say: নাম রহিম, নম্বর 98..., খেজুর 500 গ্রাম, মধু 250 গ্রাম</p>') +
+      (b.vnotes || []).map(n => '<div class="note" style="margin:8px 0 0">' + esc(n) + '</div>').join('') +
+      (b.unknown || []).map((u, i) => '<div class="note red" style="margin:8px 0 0">Not added: <b>' + esc(u.phrase) + '</b> ' + esc(amount(u)) + (u.why ? '<br>' + esc(u.why) : '') + '<br><button class="btn sm ghost" style="margin-top:6px" data-act="voicePick" data-i="' + i + '">Choose item</button></div>').join('') + '</div>';
+  }
 
   /* ---------- paper (invoice view / print) ---------- */
   function paper(inv) {
@@ -453,10 +506,10 @@
     if (p.customerId) { S.bill.customerId = p.customerId; }
     delete p.orderId; delete p.customerId;
     const b = S.bill, c = calcBill(b), ord = b.orderId ? D.find('orders', b.orderId) : null;
-    return top('New Bill', ord ? 'Delivering order ' + ord.no : 'Type items, bill is ready', { act: b.lines.length ? 'billClear' : '', label: 'Clear' }) + '<div class="page">' +
+    return top('New Bill', ord ? 'Delivering order ' + ord.no : 'Speak or type items', { act: b.lines.length || b.heard ? 'billClear' : '', label: 'Clear' }) + '<div class="page">' + voiceCard(b) +
       (b.unmatched && b.unmatched.length ? '<div class="note red">Not packed yet, so not added: ' + b.unmatched.map(esc).join(', ') + '. Pack it first, then tap Add item.</div>' : '') + (ord ? '<div class="note green">Pre-order <b>' + esc(ord.no) + '</b>: advance ' + money(ord.advance) + ' already received.</div>' : '') + '<div class="card"><h3>Customer</h3>' + (c.cust ?
         '<div class="row" style="cursor:default"><div class="ico">' + esc(c.cust.name.slice(0, 1).toUpperCase()) + '</div><div class="main"><div class="t">' + esc(c.cust.name) + '</div><div class="s ' + balLabel('customers', c.cust.balance).c + '">' + balLabel('customers', c.cust.balance).t + '</div></div>' + (ord ? '' : '<button class="btn sm ghost" data-act="billCust">Change</button>') + '</div>' :
-        '<div class="field"><label>Name (optional)</label><input placeholder="Walk-in customer" value="' + esc(b.walkName) + '" data-in="f" data-d="bill" data-f="walkName"></div><button class="btn ghost block" data-act="billCust">' + ic('user') + 'Choose saved customer (for due / advance)</button>') + '</div>' +
+        '<div class="field"><label>Name (optional)</label><input placeholder="Walk-in customer" value="' + esc(b.walkName) + '" data-in="f" data-d="bill" data-f="walkName"></div><div class="field"><label>Mobile number (optional, saves the customer)</label><input type="tel" inputmode="tel" value="' + esc(b.walkPhone) + '" data-in="f" data-d="bill" data-f="walkPhone"></div><button class="btn ghost block" data-act="billCust">' + ic('user') + 'Choose saved customer (for due / advance)</button>') + '</div>' +
       '<div class="card"><h3>Items</h3><div id="lines">' + sellLines('bill') + '</div><button class="btn block" data-act="addLine" data-d="bill">' + ic('plus') + 'Add item</button></div>' +
       '<div class="card"><div class="field"><label>' + (c.mem ? 'Extra discount on top of member discount (₹)' : 'Discount (₹)') + '</label><input type="number" inputmode="decimal" value="' + esc(b.discount) + '" placeholder="0" data-in="f" data-d="bill" data-f="discount"></div>' +
       (c.cust ? '<div class="field"><label>Paid now (₹)</label><input id="paidIn" type="number" inputmode="decimal" value="' + (b.paid === null ? c.auto : esc(b.paid)) + '" data-in="f" data-d="bill" data-f="paid"></div><div class="btns" style="margin:-4px 0 12px"><button class="btn sm ghost" data-act="paidFull">Full amount</button><button class="btn sm ghost" data-act="paidNone">Nothing (keep as due)</button></div>' : '<div class="note green">Walk-in bills are paid in full. Choose a saved customer to keep a due.</div>') +
@@ -1112,6 +1165,7 @@
         .map(a => '<div class="field"><label>' + a[1] + '</label><input id="' + a[0] + '" value="' + esc(a[2]) + '"></div>').join('') +
       '<button class="btn primary block" data-act="setSave">Save</button></div>' +
       (NATIVE ? '<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
+      '<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
       '<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
       '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
       '<div class="card"><h3>Danger zone</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Testing is over? Clear everything and start fresh.</p><button class="btn danger block" data-act="resetAll">Delete all business data</button><button class="btn ghost block" style="margin-top:8px" data-act="resetAll" data-full="1">Delete everything (including company details)</button></div></div>';
@@ -1160,6 +1214,30 @@
     pickDo(el) { const cb = S.pick.cb; closeSheet(); cb(el.dataset.id); },
     pickNew() { const pk = S.pick; personForm(pk.pk, null, { onDone: p => pk.cb(p.id) }); },
     /* bill */
+    async voiceBill() {
+      if (S.busyVoice) return;
+      S.busyVoice = 1;
+      try {
+        const text = await listenOnce(voiceLang());
+        if (text && cur.n === 'bill' && S.bill) applyVoice(text);
+      } catch (e) { toast(e.message || 'Could not hear you', 1); }
+      S.busyVoice = 0;
+    },
+    voiceLang(el) { D.saveSettings({ voiceLang: el.dataset.v }); draw(true); },
+    voicePick(el) {
+      const i = +el.dataset.i, u = S.bill.unknown[i];
+      pickItem(['raw', 'product'], id => {
+        const r = window.VoiceBill.lineForItem(id, u.size, u.count, D.state.items);
+        if (!r) return;
+        /* remember this word for next time, but not words that fit several items */
+        if (!u.why && !u.options.length) D.saveSettings({ voiceNames: Object.assign({}, D.state.settings.voiceNames, { [u.phrase]: r.groupId }) });
+        addVoiceLine(r.line);
+        S.bill.unknown.splice(i, 1);
+        draw(true);
+      });
+    },
+    voiceTest() { speak(thanksText('রহিম')); },
+    voiceSave() { D.saveSettings({ thanksOn: $('#v-on').checked, thanksMsg: $('#v-msg').value.trim() || THANKS }); toast('Saved'); draw(true); },
     billCust() { pickPerson('customers', id => { S.bill.customerId = id; S.bill.paid = null; draw(true); }); },
     billClear() { S.bill = null; draw(); },
     paidFull() { S.bill.paid = null; draw(true); },
@@ -1174,9 +1252,21 @@
           const ok = await confirmSheet({ title: 'Not enough stock', text: issues.map(i => i.name + ': need ' + qf(i.need) + ' ' + i.unit + ', have ' + qf(i.have)).join('\n') + '\n\nSell anyway? Stock will go below zero.', ok: 'Sell anyway' });
           if (!ok) return;
         }
+        const phone = D.digits(b.walkPhone);
+        if (!b.customerId && b.walkPhone) {
+          if (phone.length !== 10) return toast('Mobile number must be 10 digits (or leave it empty)', 1);
+          const old = D.state.customers.find(x => !x.archived && D.digits(x.phone) === phone);
+          if (old) {
+            b.customerId = old.id; b.paid = null; draw(true);
+            return toast('Saved customer found: ' + old.name + '. Check the total, then save again', 1);
+          }
+          if (!b.walkName.trim()) return toast('Add the customer name to save this number', 1);
+          b.customerId = D.addPerson('customers', { name: b.walkName, phone }).id;
+        }
         const inv = D.invoice({ customerId: b.customerId, walkName: b.walkName, lines, discount: c.disc, memberDiscount: c.memberDisc, memberNo: c.mem ? c.mem.no : '', paid: c.paid, method: b.method, orderId: b.orderId });
         S.bill = null;
         go('invoice', { id: inv.id, fresh: 1 }, true);
+        if (voiceOn('thanksOn')) speak(thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName));
       } catch (e) { toast(e.message, 1); }
     },
     newBill() { S.bill = null; go('bill', {}, true); },
