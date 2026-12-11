@@ -202,3 +202,20 @@ html,body{overscroll-behavior-y:contain}
 .ordrow .t{white-space:normal;overflow:visible;text-overflow:clip;word-break:break-word;font-size:16px}
 .ordrow .end{display:flex;flex-direction:column;align-items:flex-end;gap:4px;max-width:58%}
 .ordrow .end .pill{white-space:nowrap}
+
+/* voice assistant button */
+#amic{position:fixed;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:40;width:54px;height:54px;border-radius:50%;border:2px solid #fff;background:linear-gradient(135deg,#00552c,#0e7a42);color:#fff;font-size:24px;box-shadow:0 8px 20px rgba(0,0,0,.3);cursor:pointer}
+#amic.on{background:#c0392b}
+body:has(.sticky-save) #amic{bottom:calc(168px + env(safe-area-inset-bottom))}
+/* PIN lock screen */
+#lockscr{position:fixed;inset:0;z-index:100;background:#00331a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center}
+#lockscr h2{font-size:21px;margin:0;color:#fff}
+#lockscr p{margin:0;opacity:.85;font-size:14px;max-width:320px;min-height:20px}
+#lockscr .dots{letter-spacing:10px;font-size:26px;min-height:34px}
+#lockscr .code{font-size:32px;font-weight:800;letter-spacing:4px;color:#eec32f}
+#lockscr .pad{display:grid;grid-template-columns:repeat(3,72px);gap:12px}
+#lockscr .pad button{height:62px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:24px;font-weight:700}
+#lockscr .pad button.ok{background:#eec32f;color:#2b2105;font-size:18px}
+#lockscr .link{background:none;border:0;color:#eec32f;font-size:15px;padding:8px}
+#lockscr .go{background:#eec32f;color:#2b2105;border:0;border-radius:12px;padding:12px 24px;font-weight:700;font-size:15px}
+@media print{#amic,#lockscr{display:none}}

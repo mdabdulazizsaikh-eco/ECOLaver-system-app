@@ -2,7 +2,28 @@
    and you can talk over it. No phone recogniser (so no beep) and no phone voice. */
 (function (root) {
   'use strict';
-  const MODELS = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-preview-12-2025'];
+  /* Library voices like Tavi work only on Gemini 4 Live. The 30 basic voices also work on 3.8 Live, so only
+     those may fall back. A chosen voice is never swapped for another one. */
+  const BASIC = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'];
+  const modelsFor = name => BASIC.includes(name) ? ['gemini-4-live', 'gemini-3.8-live'] : ['gemini-4-live'];
+  const VOICES_URL = 'https://generativelanguage.googleapis.com/v1beta/voices';
+  const found = {};
+  /* the voice list tells which id belongs to a library voice name */
+  async function voiceId(name, key) {
+    if (BASIC.includes(name)) return name;
+    if (found[name]) return found[name];
+    try {
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(VOICES_URL + '?page_size=200&search=' + encodeURIComponent(name), { headers: { 'x-goog-api-key': key }, signal: ctl.signal });
+      clearTimeout(tm);
+      if (r.ok) {
+        const l = ((await r.json()).voices || []).filter(v => String(v.display_name || v.displayName || v.id || '').toLowerCase() === name.toLowerCase());
+        const v = l.find(x => /^bn/i.test(x.language_code || x.languageCode || '')) || l[0];
+        if (v && v.id) return (found[name] = v.id);
+      }
+    } catch (e) { /* use the name itself */ }
+    return name;
+  }
   const URL0 = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=';
   let cur = null;
 
@@ -23,7 +44,7 @@
   async function start(o) {
     stop();
     const AC = root.AudioContext || root.webkitAudioContext;
-    const s = { o, ac: new AC(), ws: null, mic: null, node: null, src: null, playing: [], at: 0, ready: false, model: 0, closed: false, retries: 0, waiting: [], handle: '' };
+    const s = { o, ac: new AC(), ws: null, mic: null, node: null, src: null, playing: [], at: 0, ready: false, model: 0, models: modelsFor(o.voice), voice: o.voice, closed: false, retries: 0, waiting: [], handle: '' };
     cur = s;
     s.ac.resume();
     try {
@@ -38,6 +59,8 @@
     };
     s.src.connect(s.node);
     s.node.connect(s.ac.destination);
+    s.voice = await voiceId(o.voice, o.key);
+    if (s.closed) return;
     connect(s);
   }
 
@@ -51,8 +74,8 @@
     let setupDone = false;
     ws.onopen = () => send(s, {
       setup: {
-        model: 'models/' + MODELS[s.model],
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.o.voice } } } },
+        model: 'models/' + s.models[s.model],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: BASIC.includes(s.voice) ? { prebuiltVoiceConfig: { voiceName: s.voice } } : { voice: s.voice } } },
         systemInstruction: { parts: [{ text: s.o.system() }] },
         tools: [{ functionDeclarations: s.o.tools }],
         inputAudioTranscription: {},
@@ -66,7 +89,7 @@
       try { m = JSON.parse(typeof ev.data === 'string' ? ev.data : new TextDecoder().decode(ev.data)); } catch (e) { return; }
       if (m.setupComplete) {
         setupDone = true; s.ready = true;
-        s.o.onReady(s.retries > 0);
+        s.o.onReady(s.retries > 0, s.models[s.model]);
         s.waiting.splice(0).forEach(t => say(t));
         return;
       }
@@ -75,7 +98,7 @@
       if (m.toolCall) runTools(s, m.toolCall.functionCalls || []);
       const c = m.serverContent;
       if (!c) return;
-      if (c.interrupted) hush(s);
+      if (c.interrupted) { hush(s); s.o.onInterrupt && s.o.onInterrupt(); }
       if (c.inputTranscription && c.inputTranscription.text) s.o.onText('you', c.inputTranscription.text);
       if (c.outputTranscription && c.outputTranscription.text) s.o.onText('ai', c.outputTranscription.text);
       ((c.modelTurn || {}).parts || []).forEach(p => { if (p.inlineData && p.inlineData.data) play(s, p.inlineData.data); });
@@ -84,9 +107,9 @@
     ws.onclose = ev => {
       if (s.ws !== ws || s.closed) return;
       s.ready = false;
-      if (!setupDone && s.model < MODELS.length - 1) { s.model++; s.handle = ''; connect(s); return; }
+      if (!setupDone && s.model < s.models.length - 1) { s.model++; s.handle = ''; connect(s); return; }
       if (setupDone && s.retries < 3) { s.retries++; connect(s); return; }
-      fail(s, 'Gemini Live closed: ' + (ev.reason || ('code ' + ev.code)));
+      fail(s, 'Gemini Live (' + s.models[s.model] + ', voice ' + s.o.voice + ') closed: ' + (ev.reason || ('code ' + ev.code)));
     };
   }
 
@@ -150,5 +173,5 @@
 
   const left = () => cur ? Math.max(0, cur.at - cur.ac.currentTime) : 0;
 
-  root.Live = { start, stop, say, left, get on() { return !!cur; }, _to16k: to16k };
+  root.Live = { start, stop, say, left, voiceId, BASIC, get on() { return !!cur; }, _to16k: to16k };
 })(typeof window !== 'undefined' ? window : globalThis);

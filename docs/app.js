@@ -238,7 +238,7 @@
   }
   const AppP = plug('App');
   if (AppP && AppP.addListener) {
-    AppP.addListener('backButton', () => { if (!goBack() && AppP.exitApp) AppP.exitApp(); });
+    AppP.addListener('backButton', () => { if (window.Lock.locked()) { if (AppP.exitApp) AppP.exitApp(); return; } if (!goBack() && AppP.exitApp) AppP.exitApp(); });
   } else {
     history.replaceState({}, ''); history.pushState({}, '');
     window.addEventListener('popstate', () => { history.pushState({}, ''); goBack(); });
@@ -436,7 +436,10 @@
   }
 
   /* ---------- talking bill (conversation) + Gemini voice ---------- */
-  const GVOICES = ['Kore', 'Zephyr', 'Leda', 'Aoede', 'Callirrhoe', 'Autonoe', 'Despina', 'Erinome', 'Laomedeia', 'Achernar', 'Gacrux', 'Pulcherrima', 'Vindemiatrix', 'Sulafat', 'Puck', 'Charon', 'Fenrir', 'Orus', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Algenib', 'Rasalgethi', 'Alnilam', 'Schedar', 'Achird', 'Zubenelgenubi', 'Sadachbia', 'Sadaltager'];
+  const GVOICES = ['Tavi'].concat(window.Live.BASIC);
+  const gvoice = () => D.state.settings.geminiVoice || 'Tavi';
+  /* one time: the shop asked for Tavi, so move the old choice over */
+  if (!D.state.settings.voiceTavi) D.saveSettings({ geminiVoice: 'Tavi', voiceTavi: true });
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const bnum = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
   const gemOn = () => { const s = D.state.settings; return s.geminiOn !== false && !!(s.geminiKey || '').trim(); };
@@ -490,7 +493,7 @@
     if (!vdb) vdb = new Promise((res, rej) => { const q = indexedDB.open('ecolaver_voice', 1); q.onupgradeneeded = () => q.result.createObjectStore('a'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
     return vdb.then(db => new Promise((res, rej) => { const q = fn(db.transaction('a', mode).objectStore('a')); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); })).catch(() => undefined);
   }
-  const voiceKey = text => (D.state.settings.geminiVoice || 'Kore') + '|' + text;
+  const voiceKey = text => gvoice() + '|' + text;
   const savedSound = text => voiceStore('readonly', s => s.get(voiceKey(text)));
   function gemGet(text) {
     const k = voiceKey(text);
@@ -498,7 +501,8 @@
       const p = (async () => {
         let blob = await savedSound(text);
         if (!blob) {
-          blob = await gemFetch(text, D.state.settings.geminiVoice || 'Kore', D.state.settings.geminiKey.trim());
+          const key = D.state.settings.geminiKey.trim();
+          blob = await gemFetch(text, await window.Live.voiceId(gvoice(), key), key);
           await voiceStore('readwrite', s => s.put(blob, k));
         }
         return URL.createObjectURL(blob);
@@ -741,28 +745,37 @@
     fin();
   }
 
-  /* ---------- live talking bill (Gemini Live: mic always open) ---------- */
-  const L = { paying: false, you: '', ai: '', idle: null, turnEnded: true };
-  const STR = d => ({ type: 'STRING', description: d });
-  const NUMB = d => ({ type: 'NUMBER', description: d });
+  /* ---------- the voice assistant (Gemini Live: mic always open, runs the whole app) ---------- */
+  const L = { paying: false, you: '', ai: '', idle: null, turnEnded: true, draft: null };
+  const BSTR = d => ({ type: 'STRING', description: d });
+  const BNUM = d => ({ type: 'NUMBER', description: d });
   const LTOOLS = [
     { name: 'new_bill', description: 'Start a new empty bill. Call when the shopkeeper asks to make a bill.' },
-    { name: 'set_customer', description: 'Save the customer name and/or 10 digit mobile number on the bill.', parameters: { type: 'OBJECT', properties: { name: STR('Customer name'), mobile: STR('Mobile number, digits only') } } },
-    { name: 'add_item', description: 'Add one item to the bill.', parameters: { type: 'OBJECT', properties: { item: STR('Exact item name from the item list'), amount: NUMB('Weight or volume of one pack or of the loose quantity, if said'), unit: STR('g, kg, ml or litre, for amount'), packets: NUMB('Number of packets or pieces, if said') }, required: ['item'] } },
-    { name: 'remove_item', description: 'Remove an item from the bill.', parameters: { type: 'OBJECT', properties: { item: STR('Item name') }, required: ['item'] } },
+    { name: 'set_customer', description: 'Save the customer name and/or 10 digit mobile number on the bill.', parameters: { type: 'OBJECT', properties: { name: BSTR('Customer name'), mobile: BSTR('Mobile number, digits only') } } },
+    { name: 'add_item', description: 'Add one item to the bill.', parameters: { type: 'OBJECT', properties: { item: BSTR('Exact item name from the item list'), amount: BNUM('Weight or volume of one pack or of the loose quantity, if said'), unit: BSTR('g, kg, ml or litre, for amount'), packets: BNUM('Number of packets or pieces, if said') }, required: ['item'] } },
+    { name: 'remove_item', description: 'Remove an item from the bill.', parameters: { type: 'OBJECT', properties: { item: BSTR('Item name') }, required: ['item'] } },
     { name: 'bill_summary', description: 'Get the items and total of the current bill. Call when the shopkeeper says the items are finished.' },
-    { name: 'choose_payment', description: 'Set how the customer pays. For upi the QR code appears on screen.', parameters: { type: 'OBJECT', properties: { method: STR('cash or upi') }, required: ['method'] } },
+    { name: 'choose_payment', description: 'Set how the customer pays. For upi the QR code appears on screen.', parameters: { type: 'OBJECT', properties: { method: BSTR('cash or upi') }, required: ['method'] } },
     { name: 'payment_received', description: 'Save the bill. Call ONLY after the shopkeeper clearly says the money has been received.' },
     { name: 'stop_listening', description: 'Turn the microphone off. Call when the shopkeeper asks you to stop.' }
   ];
   function liveSystem() {
     const b = S.bill, now = b && b.lines.length ? '\nA bill is already open with: ' + JSON.stringify(liveSummary()) : '';
-    return 'You are the voice billing helper at a shop counter. Speak only Bengali, very short and natural sentences. The shopkeeper talks to you; ignore other chatter in the shop.\n' +
-      'Steps: 1) When asked to make a bill (বিল করো), call new_bill, then say "ঠিক আছে, নাম বলুন". 2) After the name, ask for the mobile number. 3) Then ask for the items. Call set_customer and add_item as soon as you hear the details; do not ask to confirm each one. ' +
-      '4) After each item just ask "আর কী?". 5) When the shopkeeper says finished, call bill_summary, say the total and ask "ক্যাশ না ইউপিআই?". 6) Call choose_payment. For cash say "ক্যাশ কালেক্ট করুন"; for upi say "অনুগ্রহ করে পেমেন্ট করুন". ' +
-      '7) Wait silently until the shopkeeper says the money is received, then call payment_received and then say the thank_you sentence returned by it.\n' +
-      'The shopkeeper may skip name or number, or give everything in one sentence; follow that. Never invent items, prices or totals: use only what the tools return. If a tool returns a problem, tell it in one short sentence.\n' +
-      'Item list (use these exact names; the shopkeeper may say them in Bengali or Hindi, for example খেজুর means Dates):\n' + window.VoiceBill.catalogue(D.state.items).join('\n') + now;
+    const d = new Date();
+    const items = D.state.items.filter(i => !i.archived).map(i => i.name + ' (' + (i.kind === 'raw' ? 'goods' : i.kind === 'pack' ? 'empty packet' : 'product') + ', ' + i.unit + ')');
+    return 'You are the voice assistant of the shop "' + D.state.settings.name + '" and you run its business app for the shopkeeper. ' +
+      'Speak only Bengali, in a warm, friendly, cheerful tone, with short natural sentences. Ignore other chatter in the shop. Today is ' + D.today() + ' (' + d.toLocaleDateString('en-IN', { weekday: 'long' }) + '). Money is in Indian rupees.\n' +
+      'Do only what you are asked. Say only what you are asked about.\n' +
+      'QUESTIONS: for anything about sales, profit, stock, money, dues, bills, orders or expenses, call the report tool and answer only from its result. Never guess or invent a number. Say the main figure first, then details only if asked.\n' +
+      'ENTRIES (purchase, new item, stock correction, price, packing, customer, vendor, payment, expense, investment, order): ask for missing details, call the matching draft_ tool, then read out every detail of the draft and ask "সেভ করবো?". ' +
+      'Call confirm_save only after the shopkeeper answers yes. If they correct something, call the draft_ tool again and read it out again. If they say no, call cancel_draft. Never say something is saved unless a tool said so.\n' +
+      'BILL: 1) When asked to make a bill (বিল করো), call new_bill, then say "ঠিক আছে, নাম বলুন". 2) Then ask for the mobile number. 3) Then the items. Call set_customer and add_item as soon as you hear the details. ' +
+      '4) After each item just ask "আর কী?". 5) When finished, call bill_summary, read out each item and the total, and ask "ক্যাশ না ইউপিআই?". 6) Call choose_payment. For cash say "ক্যাশ কালেক্ট করুন"; for upi say "অনুগ্রহ করে পেমেন্ট করুন". ' +
+      '7) Wait until the shopkeeper says the money is received, then call payment_received and say the thank_you sentence returned by it. The shopkeeper may skip name or number, or say everything in one sentence.\n' +
+      'You cannot delete or cancel anything, restore a backup, or change settings, PIN or key; say that this is done by hand in the app.\n' +
+      'If a tool returns a problem, say it in one short sentence.\n' +
+      'For bills use these names (the shopkeeper may say them in Bengali or Hindi, for example খেজুর means Dates, মধু means Honey):\n' + window.VoiceBill.catalogue(D.state.items).join('\n') +
+      '\nAll stock items:\n' + items.join('\n') + '\nExpense heads: ' + D.state.heads.map(h => h.name).join('; ') + now;
   }
   function liveSummary() {
     const b = S.bill, c = calcBill(b);
@@ -790,8 +803,55 @@
     L.paying = false;
     return { ok: true, bill_no: inv.no, thank_you: thanksText(inv.customerName === 'Walk-in customer' || inv.customerName === 'Customer' ? '' : inv.customerName) };
   }
+  function draftSheet() {
+    const d = L.draft.d;
+    openSheet('<h2>' + esc(d.title) + '</h2>' + d.rows.map(r => '<div class="kv"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('') +
+      '<button class="btn primary block" style="margin-top:14px" data-act="asstYes">হ্যাঁ, সেভ করো ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="asstNo">না, বাতিল</button>');
+  }
+  function dropDraft() { if (L.draft) { L.draft = null; closeSheet(); } }
+  function saveDraft() {
+    const d = L.draft && L.draft.d;
+    if (!d) return { ok: false, error: 'Nothing is waiting to be saved' };
+    L.draft = null;
+    closeSheet();
+    try {
+      const r = d.commit();
+      draw(true);
+      toast('সেভ হয়েছে ✔');
+      return Object.assign({ ok: true, saved: d.title }, r);
+    } catch (e) { toast(e.message, 1); return { ok: false, error: e.message }; }
+  }
+  const SCREEN_OF = { home: 'home', stock: 'stock', bill: 'bill', bills: 'invoices', people: 'people', reports: 'reports', orders: 'orders', pack: 'pack', buy: 'buyMenu', purchases: 'purchases', fund: 'fund', cards: 'cards', settings: 'settings', more: 'more' };
+  async function asstTool(name, a) {
+    const A = window.Asst;
+    if (A.reads(name)) return A.look(name, a);
+    if (name === 'open_screen') {
+      const n = SCREEN_OF[String(a.screen || '').toLowerCase()];
+      if (!n) return { ok: false, error: 'No such screen' };
+      closeSheet(); go(n, {});
+      return { ok: true };
+    }
+    if (A.drafts(name)) {
+      dropDraft();
+      const d = A.prepare(name, a); // throws when something is missing or wrong
+      L.draft = { d, readOut: false, heard: '' };
+      draftSheet();
+      return { ok: true, not_saved_yet: true, title: d.title, details: d.rows, next: 'Read all of this to the shopkeeper and ask সেভ করবো?' };
+    }
+    if (name === 'cancel_draft') { dropDraft(); return { ok: true }; }
+    if (name === 'confirm_save') {
+      const w = L.draft;
+      if (!w) return { ok: false, error: 'Nothing is waiting to be saved' };
+      for (let i = 0; i < 25 && L.draft === w && !A.saidYes(w.heard); i++) await sleep(100); // the words can arrive a moment late
+      if (L.draft !== w) return { ok: false, error: 'This entry was already saved or cancelled on the screen' };
+      if (!A.saidYes(w.heard)) return { ok: false, error: 'Not saved: no clear yes heard. Ask again, or ask to press the save button on the screen.' };
+      return saveDraft();
+    }
+    return { ok: false, error: 'Unknown tool' };
+  }
   async function liveTool(name, a) {
     liveTouch();
+    if (window.Asst.has(name)) return asstTool(name, a);
     if (name === 'stop_listening') { setTimeout(liveStop, 2500); return { ok: true }; }
     if (name === 'new_bill') { closeSheet(); L.paying = false; S.bill = newBill({}); go('bill', {}, true); return { ok: true }; }
     if (name === 'payment_received') {
@@ -837,26 +897,43 @@
   }
   function liveText(who, t) {
     liveTouch();
-    if (who === 'you') { if (L.turnEnded) { L.you = ''; L.ai = ''; L.turnEnded = false; } L.you += t; }
-    else L.ai += t;
+    if (who === 'you') {
+      if (L.turnEnded) { L.you = ''; L.ai = ''; L.turnEnded = false; }
+      L.you += t;
+      if (L.draft && L.draft.readOut) L.draft.heard += t; // only what is said after the assistant starts reading it out
+    } else {
+      L.ai += t;
+      if (L.draft) L.draft.readOut = true;
+    }
     gui('🎤 ' + (L.ai ? L.ai.slice(-70) : L.you.slice(-70)));
   }
   /* switch off by itself after 4 quiet minutes, so the mic and internet are not used for nothing */
   function liveTouch() { clearTimeout(L.idle); L.idle = setTimeout(() => { liveStop(); toast('মাইক বন্ধ করলাম (অনেকক্ষণ চুপ ছিল)'); }, 240000); }
-  function liveStop() { clearTimeout(L.idle); window.Live.stop(); L.paying = false; gui(''); }
+  function micFace(on) { const m = $('#amic'); if (m) { m.classList.toggle('on', on); m.textContent = on ? '⏹' : '🎙'; } }
+  function liveStop() { clearTimeout(L.idle); window.Live.stop(); L.paying = false; dropDraft(); gui(''); micFace(false); }
   function liveStart() {
     stopSpeak(); stopListen();
-    L.you = L.ai = ''; L.paying = false; L.turnEnded = true;
+    L.you = L.ai = ''; L.paying = false; L.turnEnded = true; L.draft = null;
     gui('⏳ Gemini-র সাথে যুক্ত হচ্ছে…');
+    micFace(true);
     liveTouch();
     window.Live.start({
-      key: D.state.settings.geminiKey.trim(), voice: D.state.settings.geminiVoice || 'Kore', system: liveSystem, tools: LTOOLS,
-      onReady: again => { gui('🎤 মাইক চালু, বলো'); if (!again) window.Live.say('শুধু "বলুন" বলে অপেক্ষা করো।'); },
+      key: D.state.settings.geminiKey.trim(), voice: gvoice(), system: liveSystem, tools: LTOOLS.concat(window.Asst.TOOLS),
+      onReady: (again, model) => { gui('🎤 মাইক চালু, বলো · ' + gvoice() + ' · ' + model); if (!again) window.Live.say('শুধু "বলুন" বলে অপেক্ষা করো।'); },
       onTool: liveTool, onText: liveText, onTurnEnd: () => { L.turnEnded = true; },
-      onFail: why => { clearTimeout(L.idle); gui(''); toast(why, 1); }
+      onInterrupt: () => { if (L.draft) L.draft.readOut = true; },
+      onFail: why => { clearTimeout(L.idle); gui(''); micFace(false); toast(why, 1); }
     });
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden && window.Live && window.Live.on) liveStop(); });
+  window.onAppLock = () => { if (window.Live.on) liveStop(); };
+
+  /* the round button that is on every screen */
+  (function () {
+    const m = document.createElement('button');
+    m.id = 'amic'; m.setAttribute('data-act', 'asstMic'); m.setAttribute('aria-label', 'Voice assistant'); m.textContent = '🎙';
+    document.body.appendChild(m);
+  })();
 
   /* ---------- paper (invoice view / print) ---------- */
   function paper(inv) {
@@ -1590,7 +1667,9 @@
       '<button class="btn primary block" data-act="setSave">Save</button></div>' +
       (NATIVE ? '<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
       '<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
-      '<div class="card"><h3>Gemini voice</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + GVOICES.map(v => '<option' + ((s.geminiVoice || 'Kore') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
+      '<div class="card"><h3>Gemini voice</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + GVOICES.map(v => '<option' + ((s.geminiVoice || 'Tavi') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
+      '<div class="card"><h3>App lock (PIN)</h3><p class="mut" style="margin-bottom:12px;font-size:14px">' + (window.Lock.isOn() ? 'PIN চালু আছে। অ্যাপ খুললে, বা এক মিনিটের বেশি বাইরে থাকলে PIN চাইবে।' : '৪ সংখ্যার PIN বসালে অন্য কেউ অ্যাপ খুলতে পারবে না।') + '</p>' +
+      (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">এখনই লক</button><button class="btn" data-act="lockChange">PIN বদলাও</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">লক বন্ধ করো</button>' : '<button class="btn primary block" data-act="lockSet">PIN বসাও</button>') + '</div>' +
       '<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
       '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
       '<div class="card"><h3>Danger zone</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Testing is over? Clear everything and start fresh.</p><button class="btn danger block" data-act="resetAll">Delete all business data</button><button class="btn ghost block" style="margin-top:8px" data-act="resetAll" data-full="1">Delete everything (including company details)</button></div></div>';
@@ -1673,6 +1752,20 @@
       if (r.ok) window.Live.say('টাকা পাওয়া গেছে, বিল সেভ হয়েছে। শুধু এই কথাটা বলো: ' + r.thank_you);
     },
     liveBack() { L.paying = false; closeSheet(); },
+    asstMic() {
+      if (window.Live.on) return liveStop();
+      if (!gemOn()) { toast('Settings-এ Gemini API key বসাও আর "Use Gemini voice" টিক দাও', 1); return go('settings', {}); }
+      liveStart();
+    },
+    asstYes() {
+      const r = saveDraft();
+      window.Live.say(r.ok ? 'স্ক্রিনের বোতাম চাপা হয়েছে, সেভ হয়ে গেছে। এক কথায় জানাও।' : 'সেভ হয়নি: ' + r.error);
+    },
+    asstNo() { dropDraft(); window.Live.say('এন্ট্রিটা বাতিল করা হয়েছে।'); },
+    lockSet() { window.Lock.setup(); },
+    lockChange() { window.Lock.change(); },
+    lockOff() { window.Lock.disable(); },
+    lockNow() { window.Lock.lockNow(); },
     guideStop() { liveStop(); G.token++; G.run = false; gui(''); stopSpeak(); stopListen(); if (G.btn) G.btn(false); closeSheet(); },
     guidePaid() { if (G.btn) G.btn(true); },
     gvSave() { D.saveSettings({ geminiKey: $('#g-key').value.trim(), geminiVoice: $('#g-voice').value, geminiOn: $('#g-on').checked }); gcache.clear(); gwarned = false; toast('Saved'); },
@@ -2265,6 +2358,7 @@
     }, { passive: true });
   })();
 
+  window.Lock.onChange = () => draw(true);
   draw();
   if (NATIVE) setTimeout(() => checkUpdate(false), 1500);
 })();

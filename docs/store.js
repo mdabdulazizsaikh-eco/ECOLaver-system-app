@@ -89,7 +89,9 @@
     return state;
   }
 
+  let dry = false;
   function save() {
+    if (dry) return true;
     try {
       const txt = JSON.stringify(state);
       root.localStorage.setItem(KEY, txt);
@@ -778,12 +780,28 @@
   }
 
   /* ---------- backup ---------- */
-  function exportJSON() { return JSON.stringify(state, null, 1); }
+  /* run a change on a throw-away copy: shows what would happen (or why it cannot), saves nothing */
+  function dryRun(fn) {
+    const keep = state;
+    state = JSON.parse(JSON.stringify(keep));
+    dry = true;
+    try { return fn(); }
+    finally { state = keep; dry = false; }
+  }
+
+  /* the Gemini key never goes into a backup file */
+  function exportJSON() {
+    const settings = Object.assign({}, state.settings);
+    delete settings.geminiKey;
+    return JSON.stringify(Object.assign({}, state, { settings }), null, 1);
+  }
   function importJSON(text) {
     const d = JSON.parse(text);
     if (!d || !Array.isArray(d.items) || !d.settings) throw new Error('This is not an ECOLaver backup file');
     if (d.v !== 2) throw new Error('This backup is from an old version of the app and cannot be used');
+    const key = state.settings.geminiKey;
     adopt(d);
+    if (key) state.settings.geminiKey = key; // keep the key already on this phone
     save();
   }
 
@@ -922,7 +940,7 @@
     item, find, rawItems, findRaw, places, addPerson, updatePerson, removePerson, payment, deleteLedgerEntry,
     updateItem, addItem, cashFlow, addInvestor, updateInvestor, removeInvestor, addDeposit, updateDeposit, deleteDeposit, addHead, renameHead, removeHead, addSpend, updateSpend, deleteSpend, fundSummary, fundStatement, specialists, removeItem, stockAdjust, purchase, deletePurchase, packGroups, rawsWithPacks, packetCost, packPlan, pack, undoBatch, suggest,
     stockIssues, vendorOrder, cancelVendorOrder, deleteVendorOrder, invoice, voidInvoice, deleteInvoice, order, cancelOrder, deleteOrder, movements, totals, lastDays, report,
-    exportJSON, importJSON, resetAll, saveSettings, hasSaved, restoreText
+    exportJSON, dryRun, importJSON, resetAll, saveSettings, hasSaved, restoreText
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = DB;
