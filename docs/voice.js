@@ -277,7 +277,15 @@
     return { line, groupId: g ? g.id : it.id };
   }
 
-  const VB = { parse, lineForItem, tokens };
+  /* used by Gemini Live: it already knows the exact item name */
+  function lineByName(name, size, count, items) {
+    const key = nameWords(name).join(' ');
+    const g = groups(items, {}).find(x => N(x.name) === N(name)) || groups(items, {}).find(x => x.words.join(' ') === key);
+    return g ? lineFor(g, size, count) : { problem: 'No item called ' + name };
+  }
+  const catalogue = items => groups(items, {}).map(g => g.name + (g.products.length ? ' [packs: ' + g.products.map(p => p.label).join(', ') + ']' : '') + (g.raw && g.raw.price > 0 ? ' [loose, per ' + g.raw.unit + ']' : '') + (g.single ? ' [sold per ' + g.single.unit + ']' : ''));
+
+  const VB = { parse, lineForItem, lineByName, catalogue, tokens };
   if (typeof module !== 'undefined' && module.exports) module.exports = VB;
   else root.VoiceBill = VB;
 })(typeof window !== 'undefined' ? window : globalThis);

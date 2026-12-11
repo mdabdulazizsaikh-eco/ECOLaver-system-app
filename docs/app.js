@@ -741,6 +741,123 @@
     fin();
   }
 
+  /* ---------- live talking bill (Gemini Live: mic always open) ---------- */
+  const L = { paying: false, you: '', ai: '', idle: null, turnEnded: true };
+  const STR = d => ({ type: 'STRING', description: d });
+  const NUMB = d => ({ type: 'NUMBER', description: d });
+  const LTOOLS = [
+    { name: 'new_bill', description: 'Start a new empty bill. Call when the shopkeeper asks to make a bill.' },
+    { name: 'set_customer', description: 'Save the customer name and/or 10 digit mobile number on the bill.', parameters: { type: 'OBJECT', properties: { name: STR('Customer name'), mobile: STR('Mobile number, digits only') } } },
+    { name: 'add_item', description: 'Add one item to the bill.', parameters: { type: 'OBJECT', properties: { item: STR('Exact item name from the item list'), amount: NUMB('Weight or volume of one pack or of the loose quantity, if said'), unit: STR('g, kg, ml or litre, for amount'), packets: NUMB('Number of packets or pieces, if said') }, required: ['item'] } },
+    { name: 'remove_item', description: 'Remove an item from the bill.', parameters: { type: 'OBJECT', properties: { item: STR('Item name') }, required: ['item'] } },
+    { name: 'bill_summary', description: 'Get the items and total of the current bill. Call when the shopkeeper says the items are finished.' },
+    { name: 'choose_payment', description: 'Set how the customer pays. For upi the QR code appears on screen.', parameters: { type: 'OBJECT', properties: { method: STR('cash or upi') }, required: ['method'] } },
+    { name: 'payment_received', description: 'Save the bill. Call ONLY after the shopkeeper clearly says the money has been received.' },
+    { name: 'stop_listening', description: 'Turn the microphone off. Call when the shopkeeper asks you to stop.' }
+  ];
+  function liveSystem() {
+    const b = S.bill, now = b && b.lines.length ? '\nA bill is already open with: ' + JSON.stringify(liveSummary()) : '';
+    return 'You are the voice billing helper at a shop counter. Speak only Bengali, very short and natural sentences. The shopkeeper talks to you; ignore other chatter in the shop.\n' +
+      'Steps: 1) When asked to make a bill (বিল করো), call new_bill, then say "ঠিক আছে, নাম বলুন". 2) After the name, ask for the mobile number. 3) Then ask for the items. Call set_customer and add_item as soon as you hear the details; do not ask to confirm each one. ' +
+      '4) After each item just ask "আর কী?". 5) When the shopkeeper says finished, call bill_summary, say the total and ask "ক্যাশ না ইউপিআই?". 6) Call choose_payment. For cash say "ক্যাশ কালেক্ট করুন"; for upi say "অনুগ্রহ করে পেমেন্ট করুন". ' +
+      '7) Wait silently until the shopkeeper says the money is received, then call payment_received and then say the thank_you sentence returned by it.\n' +
+      'The shopkeeper may skip name or number, or give everything in one sentence; follow that. Never invent items, prices or totals: use only what the tools return. If a tool returns a problem, tell it in one short sentence.\n' +
+      'Item list (use these exact names; the shopkeeper may say them in Bengali or Hindi, for example খেজুর means Dates):\n' + window.VoiceBill.catalogue(D.state.items).join('\n') + now;
+  }
+  function liveSummary() {
+    const b = S.bill, c = calcBill(b);
+    return { items: b.lines.filter(l => num(l.qty) > 0).map(l => ({ item: (D.item(l.itemId) || {}).name, qty: l.qty, unit: l.unit, amount: D.r2(num(l.qty) * num(l.rate)) })), discount: c.disc, total: c.total, to_collect: c.paid };
+  }
+  function liveBill() {
+    if (!S.bill) S.bill = newBill({});
+    if (cur.n !== 'bill') go('bill', {}, true);
+    return S.bill;
+  }
+  function livePaySheet() {
+    const b = S.bill, due = calcBill(b).paid;
+    const cash = b.method === 'Cash';
+    openSheet('<h2>' + (cash ? '💵 ক্যাশ নিন: ' : '📲 ইউপিআই: ') + money(due) + '</h2>' + (cash ? '' : qrSvg(upiUrl(due)) + '<p class="mut" style="text-align:center;margin:10px 0">' + esc(D.state.settings.upi) + '</p>') +
+      '<button class="btn primary block" data-act="livePaid">' + (cash ? 'টাকা পেয়েছি ✔' : 'পেমেন্ট এসেছে ✔') + '</button><button class="btn ghost block" style="margin-top:8px" data-act="liveBack">ফিরে যাও</button>');
+  }
+  async function liveSave() {
+    const b = S.bill;
+    if (!b || !calcBill(b).n) return { ok: false, error: 'There is no open bill' };
+    const before = D.state.invoices.length;
+    closeSheet();
+    await ACT.billSave();
+    if (D.state.invoices.length === before) return { ok: false, error: 'Bill is not saved. The shopkeeper must check the screen.' };
+    const inv = D.state.invoices[D.state.invoices.length - 1];
+    L.paying = false;
+    return { ok: true, bill_no: inv.no, thank_you: thanksText(inv.customerName === 'Walk-in customer' || inv.customerName === 'Customer' ? '' : inv.customerName) };
+  }
+  async function liveTool(name, a) {
+    liveTouch();
+    if (name === 'stop_listening') { setTimeout(liveStop, 2500); return { ok: true }; }
+    if (name === 'new_bill') { closeSheet(); L.paying = false; S.bill = newBill({}); go('bill', {}, true); return { ok: true }; }
+    if (name === 'payment_received') {
+      if (!L.paying) return { ok: false, error: 'First ask cash or upi and call choose_payment' };
+      return liveSave();
+    }
+    const b = liveBill();
+    let out = { ok: true };
+    if (name === 'set_customer') {
+      const nm = String(a.name || '').trim(), raw = String(a.mobile || '').replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)), ph = raw ? D.digits(raw) : '';
+      if (raw && ph.length !== 10) return { ok: false, error: 'Mobile number must be 10 digits, ask again' };
+      setCust(nm, ph || D.digits(b.walkPhone));
+      if (!b.customerId && b.walkPhone && !b.walkName) b.walkName = 'Customer';
+      if (b.customerId) out.saved_customer = (D.find('customers', b.customerId) || {}).name;
+    } else if (name === 'add_item') {
+      const unit = ['g', 'kg', 'ml', 'litre'].includes(a.unit) ? a.unit : '';
+      const size = unit && +a.amount > 0 ? { v: +a.amount, unit } : null;
+      const count = +a.packets > 0 ? +a.packets : (!unit && +a.amount > 0 ? +a.amount : 0);
+      const r = window.VoiceBill.lineByName(a.item, size, count, D.state.items);
+      if (!r.line) return { ok: false, error: r.problem };
+      addVoiceLine(r.line);
+      out = { ok: true, added: (D.item(r.line.itemId) || {}).name, qty: r.line.qty, unit: r.line.unit, note: r.note || undefined };
+    } else if (name === 'remove_item') {
+      const k = D.nk(a.item || ''), before = b.lines.length;
+      b.lines = b.lines.filter(l => !D.nk((D.item(l.itemId) || {}).name || '').includes(k));
+      out = { ok: before !== b.lines.length };
+    } else if (name === 'bill_summary') {
+      if (!calcBill(b).n) return { ok: false, error: 'No items on the bill yet' };
+      out = Object.assign({ ok: true }, liveSummary());
+    } else if (name === 'choose_payment') {
+      if (!calcBill(b).n) return { ok: false, error: 'No items on the bill yet' };
+      if (b.lines.some(l => !(num(l.rate) > 0))) return { ok: false, error: 'An item has no price. The shopkeeper must type the rate on screen.' };
+      const upi = /upi|qr/i.test(a.method || '');
+      if (upi && !(D.state.settings.upi || '').trim()) return { ok: false, error: 'No UPI ID saved in Settings' };
+      b.method = upi ? 'UPI' : 'Cash';
+      L.paying = true;
+      draw(true);
+      livePaySheet();
+      return { ok: true, to_collect: calcBill(b).paid };
+    } else return { ok: false, error: 'Unknown tool' };
+    draw(true);
+    return out;
+  }
+  function liveText(who, t) {
+    liveTouch();
+    if (who === 'you') { if (L.turnEnded) { L.you = ''; L.ai = ''; L.turnEnded = false; } L.you += t; }
+    else L.ai += t;
+    gui('🎤 ' + (L.ai ? L.ai.slice(-70) : L.you.slice(-70)));
+  }
+  /* switch off by itself after 4 quiet minutes, so the mic and internet are not used for nothing */
+  function liveTouch() { clearTimeout(L.idle); L.idle = setTimeout(() => { liveStop(); toast('মাইক বন্ধ করলাম (অনেকক্ষণ চুপ ছিল)'); }, 240000); }
+  function liveStop() { clearTimeout(L.idle); window.Live.stop(); L.paying = false; gui(''); }
+  function liveStart() {
+    stopSpeak(); stopListen();
+    L.you = L.ai = ''; L.paying = false; L.turnEnded = true;
+    gui('⏳ Gemini-র সাথে যুক্ত হচ্ছে…');
+    liveTouch();
+    window.Live.start({
+      key: D.state.settings.geminiKey.trim(), voice: D.state.settings.geminiVoice || 'Kore', system: liveSystem, tools: LTOOLS,
+      onReady: again => { gui('🎤 মাইক চালু, বলো'); if (!again) window.Live.say('শুধু "বলুন" বলে অপেক্ষা করো।'); },
+      onTool: liveTool, onText: liveText, onTurnEnd: () => { L.turnEnded = true; },
+      onFail: why => { clearTimeout(L.idle); gui(''); toast(why, 1); }
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden && window.Live && window.Live.on) liveStop(); });
+
   /* ---------- paper (invoice view / print) ---------- */
   function paper(inv) {
     const s = D.state.settings;
@@ -1546,8 +1663,17 @@
       });
     },
     voiceTest() { speak(thanksText('রহিম')); },
-    guideStart() { guideRun(); },
-    guideStop() { G.token++; G.run = false; gui(''); stopSpeak(); stopListen(); if (G.btn) G.btn(false); closeSheet(); },
+    guideStart() {
+      if (!gemOn()) return guideRun();
+      if (window.Live.on) return;
+      liveStart();
+    },
+    async livePaid() {
+      const r = await liveSave();
+      if (r.ok) window.Live.say('টাকা পাওয়া গেছে, বিল সেভ হয়েছে। শুধু এই কথাটা বলো: ' + r.thank_you);
+    },
+    liveBack() { L.paying = false; closeSheet(); },
+    guideStop() { liveStop(); G.token++; G.run = false; gui(''); stopSpeak(); stopListen(); if (G.btn) G.btn(false); closeSheet(); },
     guidePaid() { if (G.btn) G.btn(true); },
     gvSave() { D.saveSettings({ geminiKey: $('#g-key').value.trim(), geminiVoice: $('#g-voice').value, geminiOn: $('#g-on').checked }); gcache.clear(); gwarned = false; toast('Saved'); },
     gvPrepare() { ACT.gvSave(); prepareVoice(); },
@@ -1581,7 +1707,7 @@
         const inv = D.invoice({ customerId: b.customerId, walkName: b.walkName, lines, discount: c.disc, memberDiscount: c.memberDisc, memberNo: c.mem ? c.mem.no : '', paid: c.paid, method: b.method, orderId: b.orderId });
         S.bill = null;
         go('invoice', { id: inv.id, fresh: 1 }, true);
-        if (voiceOn('thanksOn')) speak(thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName), thanksText(''));
+        if (voiceOn('thanksOn') && !window.Live.on) speak(thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName), thanksText(''));
       } catch (e) { toast(e.message, 1); }
     },
     newBill() { S.bill = null; go('bill', {}, true); },
