@@ -438,187 +438,63 @@
   const GVOICES = ['Kore', 'Zephyr', 'Leda', 'Aoede', 'Callirrhoe', 'Autonoe', 'Despina', 'Erinome', 'Laomedeia', 'Achernar', 'Gacrux', 'Pulcherrima', 'Vindemiatrix', 'Sulafat', 'Puck', 'Charon', 'Fenrir', 'Orus', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Algenib', 'Rasalgethi', 'Alnilam', 'Schedar', 'Achird', 'Zubenelgenubi', 'Sadachbia', 'Sadaltager'];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const bnum = n => String(n).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
-  const gkey = () => (D.state.settings.geminiKey || '').trim();
-  const gemOn = () => D.state.settings.geminiOn !== false && !!gkey();
-  /* every sentence the assistant says, so they can be saved once and played with no waiting */
-  const P_NAME = 'অনুগ্রহ করে নাম বলুন।', P_PHONE = 'মোবাইল নম্বরটা বলুন।', P_ITEMS = 'কী কী নেবেন, বলুন। শেষ হলে, শেষ বলুন।', P_MORE = 'আর কিছু?',
-    P_AGAIN = 'দুঃখিত, আবার বলুন।', P_BADNUM = 'নম্বরটা বুঝতে পারিনি। ১০ সংখ্যার নম্বর আবার বলুন।', P_READY = 'আপনার বিল তৈরি হয়েছে।', P_PAYQ = 'পেমেন্ট ক্যাশে করবেন, না ইউপিআই-তে?',
-    P_CASH = 'ক্যাশ কালেক্ট করুন।', P_UPI = 'অনুগ্রহ করে পেমেন্ট করুন।', P_THANKS = 'ধন্যবাদ, আবার আসবেন।', P_NOITEM = 'কোনো আইটেম পাইনি। আবার বলুন।',
-    P_NOUPI = 'সেটিংসে ইউপিআই আইডি বসানো নেই, তাই ক্যাশ ধরছি।', P_SCREEN = 'স্ক্রিনে দেখে বেছে নিন।';
-  const FIXED = [P_NAME, P_PHONE, P_ITEMS, P_MORE, P_AGAIN, P_BADNUM, P_READY, P_PAYQ, P_CASH, P_UPI, P_THANKS, P_NOITEM, P_NOUPI, P_SCREEN, 'নমস্কার, আমি আপনার ECOLaver সহকারী।'];
-  /* clips kept on the phone */
-  let gdb = null;
-  const idb = () => gdb || (gdb = new Promise((res, rej) => {
-    const q = indexedDB.open('ecolaver-voice', 1);
-    q.onupgradeneeded = () => q.result.createObjectStore('clips');
-    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
-  }));
-  async function clipGet(k) { try { const d = await idb(); return await new Promise(r => { const q = d.transaction('clips').objectStore('clips').get(k); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); } catch (e) { return null; } }
-  async function clipPut(k, v) { try { const d = await idb(); await new Promise(r => { const t = d.transaction('clips', 'readwrite'); t.objectStore('clips').put(v, k); t.oncomplete = r; t.onerror = r; }); } catch (e) { } }
-  async function clipCount() { try { const d = await idb(); return await new Promise(r => { const q = d.transaction('clips').objectStore('clips').count(); q.onsuccess = () => r(q.result); q.onerror = () => r(0); }); } catch (e) { return 0; } }
-  function wavBytes(b64, rate) {
+  const gemOn = () => { const s = D.state.settings; return s.geminiOn !== false && !!(s.geminiKey || '').trim(); };
+  const gcache = new Map();
+  let gplay = null, gwarned = false;
+  function wavUrl(b64, rate) {
     const bin = atob(b64), n = bin.length, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer);
     const w = (o, s) => { for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i); };
     w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
     dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n, true);
     for (let i = 0; i < n; i++) buf[44 + i] = bin.charCodeAt(i);
-    return buf;
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
   }
-  async function gemFetch(text, voice, key, ms) {
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms || 15000);
+  async function gemFetch(text, voice, key) {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 25000);
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=' + encodeURIComponent(key), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
         body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } })
       });
-      if (!r.ok) {
-        let m = ''; try { m = ((await r.json()).error || {}).message || ''; } catch (e) { }
-        const err = new Error('Gemini ' + r.status + (m ? ' ' + m.slice(0, 90) : '')); err.status = r.status; throw err;
-      }
+      if (!r.ok) throw new Error('Gemini ' + r.status);
       const j = await r.json();
       const p = ((((j.candidates || [])[0] || {}).content || {}).parts || []).find(x => x.inlineData || x.inline_data);
       const d = p && (p.inlineData || p.inline_data);
       if (!d || !d.data) throw new Error('Gemini sent no audio');
       const m = /rate=(\d+)/.exec(d.mimeType || d.mime_type || '');
-      return wavBytes(d.data, m ? +m[1] : 24000);
-    } catch (e) { if (e.name === 'AbortError') throw new Error('Gemini took too long'); throw e; } finally { clearTimeout(tm); }
+      return wavUrl(d.data, m ? +m[1] : 24000);
+    } finally { clearTimeout(tm); }
   }
-  const gmem = new Map();
-  let gerr = '';
-  function gemGet(text, ms) {
-    const voice = D.state.settings.geminiVoice || 'Kore', k = voice + '|' + text;
-    if (!gmem.has(k)) {
-      const p = (async () => {
-        const saved = await clipGet(k);
-        if (saved) return saved;
-        const w = await gemFetch(text, voice, gkey(), ms);
-        clipPut(k, w);
-        return w;
-      })();
-      gmem.set(k, p);
-      p.catch(() => gmem.delete(k));
-      if (gmem.size > 40) gmem.delete(gmem.keys().next().value);
+  function gemGet(text) {
+    const s = D.state.settings, voice = s.geminiVoice || 'Kore', k = voice + '|' + text;
+    if (!gcache.has(k)) {
+      const p = gemFetch(text, voice, s.geminiKey.trim());
+      gcache.set(k, p);
+      p.catch(() => gcache.delete(k));
+      if (gcache.size > 60) gcache.delete(gcache.keys().next().value);
     }
-    return gmem.get(k);
+    return gcache.get(k);
   }
-  let gplay = null, gnote = false;
   function stopSpeak() {
     if (gplay) { try { gplay.pause(); } catch (e) { } gplay = null; }
     try { const v = NATIVE && plug('Voice'); if (!v && window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { }
   }
-  function playBytes(bytes) {
+  function playUrl(url) {
     return new Promise((res, rej) => {
-      const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })), a = new Audio(url); gplay = a;
-      const done = f => v => { URL.revokeObjectURL(url); if (gplay === a) gplay = null; f(v); };
-      a.onended = done(res); a.onerror = done(() => rej(new Error('Could not play the voice')));
-      const p = a.play(); if (p && p.catch) p.catch(done(rej));
+      const a = new Audio(url); gplay = a;
+      a.onended = () => { if (gplay === a) gplay = null; res(); };
+      a.onerror = () => rej(new Error('Could not play the voice'));
+      const p = a.play(); if (p && p.catch) p.catch(rej);
     });
   }
-  /* say a sentence. Gemini voice only. The robot phone voice is used only if it is switched on in Settings. */
   async function speak(text) {
     stopSpeak();
     if (gemOn()) {
-      try { await playBytes(await gemGet(text)); gerr = ''; return; }
-      catch (e) {
-        gerr = e.message || String(e);
-        if (!gnote) { gnote = true; toast('Voice could not load: ' + gerr, 1); }
-        if (D.state.settings.phoneBackup !== true) return;
-      }
+      try { await playUrl(await gemGet(text)); return; }
+      catch (e) { if (!gwarned) { gwarned = true; toast('Gemini voice not working (' + (e.message || e) + '). Using the phone voice.', 1); } }
     }
-    if (D.state.settings.phoneBackup === true || !gemOn()) { await phoneSpeak(text); await sleep(500 + text.length * 80); }
-  }
-  /* ---- listening: our own microphone, no pop-up box, no beeps ---- */
-  const REC = { stream: null, ctx: null, src: null, proc: null, cb: null };
-  async function micOpen() {
-    if (REC.stream) return true;
-    try {
-      const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC();
-      if (ctx.resume) await ctx.resume();
-      const src = ctx.createMediaStreamSource(st), proc = ctx.createScriptProcessor(4096, 1, 1);
-      proc.onaudioprocess = e => { if (REC.cb) REC.cb(new Float32Array(e.inputBuffer.getChannelData(0))); };
-      src.connect(proc); proc.connect(ctx.destination);
-      REC.stream = st; REC.ctx = ctx; REC.src = src; REC.proc = proc;
-      return true;
-    } catch (e) { toast('Microphone is not available: ' + (e.message || e), 1); return false; }
-  }
-  function micClose() {
-    REC.cb = null;
-    try { if (REC.proc) { REC.proc.onaudioprocess = null; REC.proc.disconnect(); } } catch (e) { }
-    try { if (REC.src) REC.src.disconnect(); } catch (e) { }
-    try { if (REC.stream) REC.stream.getTracks().forEach(t => t.stop()); } catch (e) { }
-    try { if (REC.ctx) REC.ctx.close(); } catch (e) { }
-    REC.stream = REC.ctx = REC.src = REC.proc = null;
-  }
-  const rms = a => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * a[i]; return Math.sqrt(s / (a.length || 1)); };
-  /* record one spoken sentence: starts when you speak, ends after a short pause. Returns 16 kHz 16-bit samples or null if nobody spoke. */
-  function recordOne(tok) {
-    return new Promise(done => {
-      const chunks = [], rate = REC.ctx.sampleRate, t0 = Date.now();
-      let noise = 0, nn = 0, started = false, loud = 0, quiet = 0, pre = [], over = false;
-      const finish = v => { if (!over) { over = true; REC.cb = null; done(v); } };
-      REC.cb = a => {
-        if (tok !== G.token) return finish(null);
-        const r = rms(a), el = Date.now() - t0;
-        if (nn < 4) { noise = nn ? Math.min(noise, r) : r; nn++; pre.push(a); return; }
-        const th = Math.max(noise * 3, 0.015);
-        if (!started) {
-          pre.push(a); if (pre.length > 3) pre.shift();
-          loud = r > th ? loud + 1 : 0;
-          if (loud >= 2) { started = true; pre.forEach(x => chunks.push(x)); quiet = 0; }
-          else if (el > 9000) finish(null);
-        } else {
-          chunks.push(a);
-          quiet = r < th * 0.7 ? quiet + 1 : 0;
-          if (quiet >= 14 || el > 24000 || chunks.length * 4096 / rate > 18) {
-            const n = chunks.reduce((s, x) => s + x.length, 0), all = new Float32Array(n);
-            let o = 0; chunks.forEach(x => { all.set(x, o); o += x.length; });
-            const ratio = rate / 16000, m = Math.floor(n / ratio), out = new Int16Array(m);
-            for (let i = 0; i < m; i++) {
-              const s0 = Math.floor(i * ratio), s1 = Math.min(n, Math.floor((i + 1) * ratio)); let sum = 0;
-              for (let j = s0; j < s1; j++) sum += all[j];
-              const v = Math.max(-1, Math.min(1, sum / Math.max(1, s1 - s0)));
-              out[i] = v < 0 ? v * 32768 : v * 32767;
-            }
-            finish(out);
-          }
-        }
-      };
-    });
-  }
-  function pcmWavB64(pcm) {
-    const n = pcm.length * 2, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer);
-    const w = (o, s) => { for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i); };
-    w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
-    dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n, true);
-    for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, pcm[i], true);
-    let s = ''; for (let i = 0; i < buf.length; i += 8192) s += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
-    return btoa(s);
-  }
-  async function transcribe(pcm) {
-    const eng = voiceLang() === 'en-IN';
-    const prompt = 'Transcribe this short audio exactly as spoken. The language is ' + (eng ? 'English' : 'Bengali (it may contain English words, product names and numbers)') + '. Write numbers as digits. Output only the transcript, nothing else. If there is no clear speech, output nothing.';
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 20000);
-    try {
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=' + encodeURIComponent(gkey()), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'audio/wav', data: pcmWavB64(pcm) } }] }], generationConfig: { temperature: 0 } })
-      });
-      if (!r.ok) throw new Error('Could not understand the voice (' + r.status + ')');
-      const j = await r.json();
-      const p = ((((j.candidates || [])[0] || {}).content || {}).parts || [])[0];
-      return ((p && p.text) || '').trim();
-    } catch (e) { if (e.name === 'AbortError') throw new Error('Could not understand the voice (too slow)'); throw e; } finally { clearTimeout(tm); }
-  }
-  /* listen once. '' = nobody spoke. Uses our own microphone when Gemini is on, otherwise the phone's voice box. */
-  async function hear(tok) {
-    if (!REC.stream) return listenOnce(voiceLang());
-    await sleep(350);
-    if (tok !== G.token) return '';
-    const pcm = await recordOne(tok);
-    if (!pcm || tok !== G.token || pcm.length < 16000 * 0.3) return '';
-    gui('⏳ বুঝছি…');
-    return transcribe(pcm);
+    await phoneSpeak(text);
+    await sleep(500 + text.length * 80);
   }
   const G = { token: 0, run: false, btn: null };
   const STOPW = /(বন্ধ|থামো|থাম |থাম$|বাতিল|cancel|stop)/i;
@@ -635,21 +511,19 @@
   }
   /* say a sentence, then listen once (twice if nothing was heard). Returns text, '' (nothing heard) or null (stopped). */
   async function ask(tok, prompt, next) {
-    if (prompt) {
-      gui('🔊 ' + prompt);
-      if (next && gemOn()) gemGet(next).catch(() => { });
-      await speak(prompt);
-      if (tok !== G.token) return null;
-    }
+    gui('🔊 ' + prompt);
+    if (next && gemOn()) gemGet(next).catch(() => { });
+    await speak(prompt);
+    if (tok !== G.token) return null;
     for (let i = 0; i < 2; i++) {
       gui('🎤 বলুন…');
       let t = '';
-      try { t = await hear(tok); } catch (e) { toast(e.message || 'Could not hear you', 1); return null; }
+      try { t = await listenOnce(voiceLang()); } catch (e) { toast(e.message || 'Could not hear you', 1); return null; }
       if (tok !== G.token) return null;
       t = (t || '').trim();
       if (STOPW.test(t) && t.length < 14) return null;
       if (t) return t;
-      if (i === 0) { gui('🔊 ' + P_AGAIN); await speak(P_AGAIN); if (tok !== G.token) return null; }
+      if (i === 0) { gui('🔊 শুনতে পাইনি'); await speak('শুনতে পাইনি, আবার বলুন।'); if (tok !== G.token) return null; }
     }
     return '';
   }
@@ -682,7 +556,7 @@
         while (!over) {
           if (tok !== G.token || !$('.sheet-wrap')) return end(false);
           let t = '';
-          try { gui('🎤 টাকা পেলে বলুন "পেয়েছি"'); t = await hear(tok); } catch (e) { await sleep(2000); continue; }
+          try { gui('🎤 টাকা পেলে বলুন "পেয়েছি"'); t = await listenOnce(voiceLang()); } catch (e) { await sleep(1500); continue; }
           if (over) return;
           if (tok !== G.token) return end(false);
           t = (t || '').trim();
@@ -695,44 +569,40 @@
   }
   async function guideRun() {
     if (G.run) return;
-    const tok = ++G.token; G.run = true; gnote = false;
-    const fin = () => { if (tok === G.token) { G.run = false; gui(''); micClose(); } };
+    const tok = ++G.token; G.run = true;
+    const fin = () => { if (tok === G.token) { G.run = false; gui(''); } };
     try {
       if (cur.n !== 'bill') { S.bill = null; go('bill', {}, true); }
       if (!S.bill) S.bill = newBill({});
-      if (gemOn()) await micOpen();
       /* 1. wait for "বিল করো" */
-      if (gemOn()) gemGet(P_NAME).catch(() => { });
-      let t = '';
-      for (let i = 0; i < 2; i++) {
-        gui('🎤 বলুন: "বিল করো"');
-        try { t = await hear(tok); } catch (e) { toast(e.message || 'Could not hear you', 1); return fin(); }
-        if (tok !== G.token) return fin();
-        if (/বিল|bill/i.test(t || '')) break;
-        t = '';
+      let t = await ask(tok, 'বলুন, বিল করো।', 'ঠিক আছে, নাম বলুন।');
+      if (t === null) return fin();
+      if (!/বিল|bill/i.test(t)) {
+        t = await ask(tok, 'বিল করতে বলুন, বিল করো।');
+        if (t === null || !/বিল|bill/i.test(t)) { if (t !== null) toast('বিল শুরু হয়নি', 1); return fin(); }
       }
-      if (!t) { toast('বিল শুরু হয়নি, আবার চেষ্টা করুন', 1); return fin(); }
       S.bill = newBill({}); draw(true);
       /* 2. name */
       let name = '';
-      t = await ask(tok, P_NAME, P_PHONE);
+      t = await ask(tok, 'ঠিক আছে, নাম বলুন।', 'মোবাইল নম্বর বলুন।');
       if (t === null) return fin();
       if (t && !SKIPW.test(t.replace(/(নাম|আমার)/g, ''))) name = cleanName(t);
       S.bill.walkName = name; draw(true);
       /* 3. mobile number */
-      let ph = '', ptxt = P_PHONE;
+      let ph = '';
+      let ptxt = 'মোবাইল নম্বর বলুন।';
       for (let i = 0; i < 3; i++) {
-        t = await ask(tok, ptxt, i === 0 ? P_ITEMS : null);
+        t = await ask(tok, ptxt, i === 0 ? 'আইটেম বলুন। শেষ হলে, শেষ বলুন।' : null);
         if (t === null) return fin();
         if (!t || SKIPW.test(t)) break;
         const r = window.VoiceBill.parse('নম্বর ' + t, D.state.items, D.state.settings.voiceNames);
         if (r.phone) { ph = r.phone; break; }
-        ptxt = P_BADNUM;
+        ptxt = 'নম্বরটা বুঝতে পারিনি। ১০ সংখ্যার নম্বর আবার বলুন।';
       }
       if (ph && !name) {
         const old = D.state.customers.find(c => !c.archived && D.digits(c.phone) === ph);
         if (!old) {
-          t = await ask(tok, P_NAME);
+          t = await ask(tok, 'নামটা আবার বলুন।');
           if (t === null) return fin();
           name = t ? cleanName(t) : '';
           if (!name) name = 'Customer';
@@ -740,60 +610,54 @@
       }
       setCust(name, ph); draw(true);
       /* 4. items */
-      let iprompt = P_ITEMS;
-      const ENDW = /(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/g;
+      let said = 0, iprompt = 'আইটেম বলুন। শেষ হলে, শেষ বলুন।';
       for (let round = 0; round < 25; round++) {
         t = await ask(tok, iprompt);
         if (t === null) return fin();
-        const done = new RegExp(ENDW.source).test(t);
-        const body = t.replace(ENDW, ' ');
+        const done = /(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/.test(t);
+        const body = t.replace(/(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/g, ' ');
         if (body.trim()) {
           const r = window.VoiceBill.parse(body, D.state.items, D.state.settings.voiceNames);
-          r.lines.forEach(l => addVoiceLine(l));
+          r.lines.forEach(l => { addVoiceLine(l); said++; });
           S.bill.heard = t; S.bill.vnotes = r.notes; S.bill.unknown = r.unknown; draw(true);
           if (r.unknown.length) {
-            gui('⚠️ ' + r.unknown.map(u => u.phrase).join(', ') + ' পাইনি');
-            await speak(P_SCREEN);
+            await speak(r.unknown.map(u => u.phrase).join(', ') + ' পাইনি। স্ক্রিনে বেছে নিন।');
             if (tok !== G.token) return fin();
           }
         }
         if (done && calcBill(S.bill).n) break;
-        iprompt = done ? P_NOITEM : P_MORE;
+        if (done) { iprompt = 'কোনো আইটেম পাইনি। আইটেম বলুন।'; continue; }
+        iprompt = 'আর কী? শেষ হলে, শেষ বলুন।';
       }
       const c = calcBill(S.bill);
-      if (!c.n) { toast('কোনো আইটেম নেই, বিল বন্ধ', 1); return fin(); }
+      if (!c.n) { await speak('কোনো আইটেম নেই, বিল বন্ধ করলাম।'); return fin(); }
       /* 5. bill ready -> payment method */
       const due = Math.round(c.paid * 100) / 100;
       let method = '';
       for (let i = 0; i < 3 && !method; i++) {
-        if (i === 0) {
-          if (gemOn()) gemGet('মোট ' + bnum(Math.round(c.total)) + ' টাকা।').catch(() => { });
-          gui('🔊 ' + P_READY); await speak(P_READY); if (tok !== G.token) return fin();
-          await speak('মোট ' + bnum(Math.round(c.total)) + ' টাকা।'); if (tok !== G.token) return fin();
-        }
-        t = await ask(tok, P_PAYQ);
+        t = await ask(tok, (i === 0 ? 'বিল হয়েছে। মোট ' + bnum(Math.round(c.total)) + ' টাকা। ' : '') + 'পেমেন্ট ক্যাশ না ইউপিআই?');
         if (t === null) return fin();
         if (/(ক্যাশ|নগদ|cash)/i.test(t)) method = 'Cash';
         else if (/(ইউ\s?পি\s?আই|upi|কিউ\s?আর|qr|ফোন\s?পে|গুগল\s?পে|পে\s?টি\s?এম|স্ক্যান)/i.test(t)) method = 'UPI';
       }
-      if (!method) { toast('পেমেন্টের ধরন বোঝা যায়নি, স্ক্রিন থেকে বেছে সেভ করুন', 1); return fin(); }
-      if (method === 'UPI' && !(D.state.settings.upi || '').trim()) { await speak(P_NOUPI); method = 'Cash'; }
+      if (!method) { await speak('পেমেন্টের ধরন বুঝতে পারিনি। স্ক্রিন থেকে বেছে সেভ করুন।'); return fin(); }
+      if (method === 'UPI' && !(D.state.settings.upi || '').trim()) { await speak('সেটিংসে ইউপিআই আইডি বসানো নেই, তাই ক্যাশ ধরছি।'); method = 'Cash'; }
       S.bill.method = method; draw(true);
       let paid = true;
       if (due > 0.005) {
         if (method === 'Cash') {
           openSheet('<h2>💵 ক্যাশ নিন: ' + money(due) + '</h2><button class="btn primary block" data-act="guidePaid">টাকা পেয়েছি ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="guideStop">বাতিল</button>');
-          gui('🔊 ' + P_CASH);
-          await speak(P_CASH);
+          gui('🔊 ক্যাশ কালেক্ট করুন');
+          await speak('ক্যাশ কালেক্ট করুন।');
           if (tok !== G.token) { closeSheet(); return fin(); }
           paid = await waitPaid(tok, /(হয়েছে|হয়ে গেছে|কালেক্ট|পেয়েছি|নিয়েছি|হ্যাঁ|হাঁ|ঠিক আছে|ওকে|ok|পেমেন্ট|এসেছে|এসে গেছে|দিয়েছে)/i);
         } else {
           let svg = '';
           try { svg = qrSvg(upiUrl(due)); } catch (e) { svg = ''; }
-          if (!svg) { toast('QR বানানো যায়নি, সেটিংসে UPI আইডি দেখুন', 1); return fin(); }
+          if (!svg) { await speak('কিউআর বানাতে পারিনি। ইউপিআই আইডি ঠিক আছে কিনা সেটিংসে দেখুন।'); return fin(); }
           openSheet('<h2>📲 ইউপিআই: ' + money(due) + '</h2>' + svg + '<p class="mut" style="text-align:center;margin:10px 0">' + esc(D.state.settings.upi) + '</p><button class="btn primary block" data-act="guidePaid">পেমেন্ট এসেছে ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="guideStop">বাতিল</button>');
-          gui('🔊 ' + P_UPI);
-          await speak(P_UPI);
+          gui('🔊 পেমেন্ট করুন');
+          await speak('অনুগ্রহ করে পেমেন্ট করুন।');
           if (tok !== G.token) { closeSheet(); return fin(); }
           paid = await waitPaid(tok, /(হয়েছে|হয়ে গেছে|এসেছে|এসে গেছে|পেয়েছি|পেমেন্ট|দিয়েছে|ঠিক আছে|হ্যাঁ|ওকে|ok)/i);
         }
@@ -801,25 +665,10 @@
         if (!paid) { toast('বিল সেভ হয়নি, বাতিল হয়েছে', 1); return fin(); }
       }
       /* 6. save the bill (this also says thank you) */
-      gui(''); micClose();
+      gui('');
       await ACT.billSave();
     } catch (e) { toast(e.message || 'Something went wrong', 1); closeSheet(); }
     fin();
-  }
-  async function voicePrep(setMsg) {
-    if (!gemOn()) { setMsg('Add the Gemini key and turn on Gemini voice first.'); return; }
-    let ok = 0, fail = '';
-    for (let i = 0; i < FIXED.length; i++) {
-      setMsg('Saving voice clips ' + (i + 1) + ' / ' + FIXED.length + '…');
-      let done = false;
-      for (let a = 0; a < 4 && !done; a++) {
-        try { await gemGet(FIXED[i], 30000); done = true; ok++; }
-        catch (e) { fail = e.message || String(e); if (e.status === 429) await sleep(20000); else await sleep(2500); }
-      }
-      if (!done) break;
-      await sleep(1500);
-    }
-    setMsg(ok === FIXED.length ? '✅ All ' + ok + ' voice clips are saved on this phone. The assistant now speaks without waiting.' : 'Saved ' + ok + ' of ' + FIXED.length + '. Problem: ' + fail + '. Tap again to continue later.');
   }
 
   /* ---------- paper (invoice view / print) ---------- */
@@ -1554,7 +1403,7 @@
       '<button class="btn primary block" data-act="setSave">Save</button></div>' +
       (NATIVE ? '<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
       '<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
-      '<div class="card"><h3>Gemini voice</h3><p class="mut" style="margin-bottom:12px;font-size:14px">The talking bill assistant speaks and listens with Gemini. It needs internet. Tap "Save all voice clips" once, so the usual sentences are kept on this phone and play instantly.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + GVOICES.map(v => '<option' + ((s.geminiVoice || 'Kore') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="field"><label><input type="checkbox" id="g-ph"' + (s.phoneBackup === true ? ' checked' : '') + ' style="width:auto;height:auto"> If Gemini fails, speak with the phone voice</label></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button><button class="btn gold" data-act="gvPrep">Save all voice clips</button></div><p id="g-st" style="margin-top:10px;font-size:14px;font-weight:600"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
+      '<div class="card"><h3>Gemini voice</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + GVOICES.map(v => '<option' + ((s.geminiVoice || 'Kore') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
       '<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
       '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
       '<div class="card"><h3>Danger zone</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Testing is over? Clear everything and start fresh.</p><button class="btn danger block" data-act="resetAll">Delete all business data</button><button class="btn ghost block" style="margin-top:8px" data-act="resetAll" data-full="1">Delete everything (including company details)</button></div></div>';
@@ -1629,14 +1478,8 @@
     guideStart() { guideRun(); },
     guideStop() { G.token++; G.run = false; gui(''); stopSpeak(); if (G.btn) G.btn(false); closeSheet(); },
     guidePaid() { if (G.btn) G.btn(true); },
-    gvSave() { D.saveSettings({ geminiKey: $('#g-key').value.trim(), geminiVoice: $('#g-voice').value, geminiOn: $('#g-on').checked, phoneBackup: $('#g-ph').checked }); gmem.clear(); gnote = false; toast('Saved'); },
-    async gvTest() {
-      ACT.gvSave(); const st = $('#g-st'); gerr = '';
-      if (st) st.textContent = 'Testing…';
-      await speak('নমস্কার, আমি আপনার ECOLaver সহকারী।');
-      if (st) st.textContent = gerr ? '❌ ' + gerr : (gemOn() ? '✅ Gemini voice works.' : 'Gemini voice is off or the key is empty.');
-    },
-    gvPrep() { ACT.gvSave(); const st = $('#g-st'); voicePrep(m => { if ($('#g-st')) $('#g-st').textContent = m; }); },
+    gvSave() { D.saveSettings({ geminiKey: $('#g-key').value.trim(), geminiVoice: $('#g-voice').value, geminiOn: $('#g-on').checked }); gcache.clear(); gwarned = false; toast('Saved'); },
+    gvTest() { ACT.gvSave(); speak('নমস্কার, আমি আপনার ECOLaver সহকারী। বিল করতে বলুন, বিল করো।'); },
     voiceSave() { D.saveSettings({ thanksOn: $('#v-on').checked, thanksMsg: $('#v-msg').value.trim() || THANKS }); toast('Saved'); draw(true); },
     billCust() { pickPerson('customers', id => { S.bill.customerId = id; S.bill.paid = null; draw(true); }); },
     billClear() { S.bill = null; draw(); },
@@ -1666,7 +1509,7 @@
         const inv = D.invoice({ customerId: b.customerId, walkName: b.walkName, lines, discount: c.disc, memberDiscount: c.memberDisc, memberNo: c.mem ? c.mem.no : '', paid: c.paid, method: b.method, orderId: b.orderId });
         S.bill = null;
         go('invoice', { id: inv.id, fresh: 1 }, true);
-        if (voiceOn('thanksOn')) speak(gemOn() ? P_THANKS : thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName));
+        if (voiceOn('thanksOn')) speak(thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName));
       } catch (e) { toast(e.message, 1); }
     },
     newBill() { S.bill = null; go('bill', {}, true); },
