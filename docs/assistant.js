@@ -16,8 +16,9 @@
     { name: 'sales_report', description: 'Sales, profit, number of bills and quantity sold per product for a period. Use for any question about how much was sold or earned.', parameters: OBJ({ from: FROM, to: TO, item: STR('Product name from the item list, only when asked about one product') }) },
     { name: 'money_report', description: 'Money received and paid, purchases and shop expenses for a period.', parameters: OBJ({ from: FROM, to: TO }) },
     { name: 'stock_report', description: 'Current stock, price and cost of items.', parameters: OBJ({ item: STR('Item name, empty for all'), only_low: BOOL('Only items that are running low') }) },
-    { name: 'people_report', description: 'Who owes money, or the account of one customer or vendor.', parameters: OBJ({ kind: KINDP, name: STR('Name or mobile number, empty for everyone with a balance') }, ['kind']) },
+    { name: 'people_report', description: 'Who owes money, or the account of one customer or vendor. NOT for who bought on a day.', parameters: OBJ({ kind: KINDP, name: STR('Name or mobile number, empty for everyone with a balance') }, ['kind']) },
     { name: 'bill_list', description: 'List of bills in a period.', parameters: OBJ({ from: FROM, to: TO, customer: STR('Customer name') }) },
+    { name: 'customers_bought', description: 'Which customers bought in a period: their names, mobile, amount, items and time. Use for any question like who bought today.', parameters: OBJ({ from: FROM, to: TO }) },
     { name: 'order_list', description: 'Pre-orders that are still pending.' },
     { name: 'fund_report', description: 'Investors, money put in and shop expenses.' },
     { name: 'open_screen', description: 'Show a screen of the app.', parameters: OBJ({ screen: STR('home, stock, bill, bills, people, reports, orders, pack, buy, purchases, fund, cards, settings or more') }, ['screen']) },
@@ -134,7 +135,22 @@
   function billList(a) {
     const D = DB(), p = period(a), k = D.nk(a.customer || '');
     const l = D.state.invoices.filter(i => !i.void && i.date >= p[0] && i.date <= p[1] && (!k || D.nk(i.customerName).includes(k)));
-    return { ok: true, from: p[0], to: p[1], count: l.length, total: D.r2(D.sum(l.map(i => i.total))), bills: l.slice(-15).reverse().map(i => ({ no: i.no, date: i.date, customer: i.customerName, total: i.total, method: i.method, items: i.lines.map(x => x.name + ' ' + D.qtyFmt(x.qty) + ' ' + x.unit).join(', ') })) };
+    return { ok: true, from: p[0], to: p[1], count: l.length, total: D.r2(D.sum(l.map(i => i.total))), bills: l.slice(-15).reverse().map(i => ({ no: i.no, date: i.date, time: clock(i.ts), customer: i.customerName, total: i.total, method: i.method, items: i.lines.map(x => x.name + ' ' + D.qtyFmt(x.qty) + ' ' + x.unit).join(', ') })) };
+  }
+
+  const clock = ts => ts ? new Date(ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }) : undefined;
+  function customersBought(a) {
+    const D = DB(), p = period(a), who = {};
+    let unnamed = 0, unnamedTotal = 0;
+    D.state.invoices.filter(i => !i.void && i.date >= p[0] && i.date <= p[1]).sort((x, y) => x.ts - y.ts).forEach(i => {
+      if (!i.customerId && /^(walk-in customer|customer)$/i.test(i.customerName)) { unnamed++; unnamedTotal += i.total; return; }
+      const k = i.customerId || D.nk(i.customerName);
+      const c = who[k] || (who[k] = { name: i.customerName, mobile: i.customerPhone || undefined, bills: 0, total: 0, items: [], last_time: '' });
+      c.bills++; c.total = D.r2(c.total + i.total); c.last_time = clock(i.ts);
+      i.lines.forEach(l => c.items.push(l.name + ' ' + D.qtyFmt(l.qty) + ' ' + l.unit));
+    });
+    const list = Object.values(who);
+    return { ok: true, from: p[0], to: p[1], number_of_customers: list.length, customers: list.slice(0, 60), bills_without_a_name: unnamed, their_total: D.r2(unnamedTotal) };
   }
 
   function orderList() {
@@ -151,7 +167,7 @@
       expense_heads: st.heads.map(h => ({ head: h.name, spent: D.r2(D.sum(st.spends.filter(x => x.headId === h.id).map(x => x.amount))) })) });
   }
 
-  const READ = { sales_report: salesReport, money_report: moneyReport, stock_report: stockReport, people_report: peopleReport, bill_list: billList, order_list: orderList, fund_report: fundReport };
+  const READ = { sales_report: salesReport, money_report: moneyReport, stock_report: stockReport, people_report: peopleReport, bill_list: billList, customers_bought: customersBought, order_list: orderList, fund_report: fundReport };
 
   /* ---------- preparing an entry ----------
      Each returns { title, rows: [[label, value]], commit() }.

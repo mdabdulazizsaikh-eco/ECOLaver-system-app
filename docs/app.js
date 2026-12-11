@@ -10,6 +10,24 @@
   const money = D.money, qf = D.qtyFmt;
   const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const billTime = i => i && i.ts ? new Date(i.ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }) : '';
+  const billWhen = i => fmtDate(i.date) + (i.ts ? ', ' + billTime(i) : '');
+  /* cash-machine style "payment done" tune */
+  function paidSound() {
+    try {
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const note = (f, at, len, vol, type) => {
+        const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at;
+        o.type = type || 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+        o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + len);
+      };
+      [0, 0.09, 0.18].forEach(at => note(1850, at, 0.07, 0.18, 'square'));
+      [523, 659, 784, 1047].forEach((f, i) => note(f, 0.34 + i * 0.1, 0.22, 0.35, 'triangle'));
+      [1047, 1319, 1568].forEach(f => note(f, 0.76, 0.6, 0.2));
+      setTimeout(() => ac.close(), 1800);
+    } catch (e) { }
+  }
   const fmtDate = s => { if (!s) return ''; const p = s.split('-'); return +p[2] + ' ' + MONTHS[+p[1] - 1] + ' ' + p[0]; };
 
   /* ---------- icons ---------- */
@@ -143,7 +161,7 @@
       x.globalAlpha = 1;
       let y = 200;
       x.fillStyle = '#111'; x.font = 'bold 26px ' + F; x.fillText((inv.kind === 'receipt' ? 'Pre-order Receipt ' : 'Bill ') + inv.no, P, y);
-      x.font = '22px ' + F; x.fillStyle = '#555'; x.fillText(fmtDate(inv.date) + (inv.orderNo ? '  ·  Pre-order ' + inv.orderNo : ''), P, y + 32);
+      x.font = '22px ' + F; x.fillStyle = '#555'; x.fillText(billWhen(inv) + (inv.orderNo ? '  ·  Pre-order ' + inv.orderNo : ''), P, y + 32);
       x.textAlign = 'right'; x.fillStyle = '#111'; x.font = 'bold 24px ' + F; x.fillText(fit(inv.customerName, 330), W - P, y);
       if (inv.customerPhone) { x.font = '20px ' + F; x.fillStyle = '#555'; x.fillText(inv.customerPhone, W - P, y + 30); }
       y = 270;
@@ -746,10 +764,11 @@
   }
 
   /* ---------- the voice assistant (Gemini Live: mic always open, runs the whole app) ---------- */
-  const L = { paying: false, you: '', ai: '', idle: null, turnEnded: true, draft: null };
+  const L = { phone: '', paying: false, you: '', ai: '', idle: null, turnEnded: true, draft: null };
   const BSTR = d => ({ type: 'STRING', description: d });
   const BNUM = d => ({ type: 'NUMBER', description: d });
   const LTOOLS = [
+    { name: 'phone_digits', description: 'While making a bill, pass each part of the mobile number as soon as it is heard. Only the digits heard just now, never repeat earlier ones. The app joins the parts.', parameters: { type: 'OBJECT', properties: { digits: BSTR('Digits heard just now'), start_again: { type: 'BOOLEAN', description: 'True when the shopkeeper says the number was wrong or starts it again' } }, required: ['digits'] } },
     { name: 'new_bill', description: 'Start a new empty bill. Call when the shopkeeper asks to make a bill.' },
     { name: 'set_customer', description: 'Save the customer name and/or 10 digit mobile number on the bill.', parameters: { type: 'OBJECT', properties: { name: BSTR('Customer name'), mobile: BSTR('Mobile number, digits only') } } },
     { name: 'add_item', description: 'Add one item to the bill.', parameters: { type: 'OBJECT', properties: { item: BSTR('Exact item name from the item list'), amount: BNUM('Weight or volume of one pack or of the loose quantity, if said'), unit: BSTR('g, kg, ml or litre, for amount'), packets: BNUM('Number of packets or pieces, if said') }, required: ['item'] } },
@@ -757,6 +776,7 @@
     { name: 'bill_summary', description: 'Get the items and total of the current bill. Call when the shopkeeper says the items are finished.' },
     { name: 'choose_payment', description: 'Set how the customer pays. For upi the QR code appears on screen.', parameters: { type: 'OBJECT', properties: { method: BSTR('cash or upi') }, required: ['method'] } },
     { name: 'payment_received', description: 'Save the bill. Call ONLY after the shopkeeper clearly says the money has been received.' },
+    { name: 'report_pdf', description: 'Make the business statement PDF for a period and download it or open the share screen. Call only when asked.', parameters: { type: 'OBJECT', properties: { from: BSTR('Start date YYYY-MM-DD, empty for today'), to: BSTR('End date YYYY-MM-DD'), action: BSTR('share or download') }, required: ['action'] } },
     { name: 'stop_listening', description: 'Turn the microphone off. Call when the shopkeeper asks you to stop.' }
   ];
   function liveSystem() {
@@ -772,6 +792,10 @@
       'BILL: 1) When asked to make a bill (বিল করো), call new_bill, then say "ঠিক আছে, নাম বলুন". 2) Then ask for the mobile number. 3) Then the items. Call set_customer and add_item as soon as you hear the details. ' +
       '4) After each item just ask "আর কী?". 5) When finished, call bill_summary, read out each item and the total, and ask "ক্যাশ না ইউপিআই?". 6) Call choose_payment. For cash say "ক্যাশ কালেক্ট করুন"; for upi say "অনুগ্রহ করে পেমেন্ট করুন". ' +
       '7) Wait until the shopkeeper says the money is received, then call payment_received and say the thank_you sentence returned by it. The shopkeeper may skip name or number, or say everything in one sentence.\n' +
+      'For a report PDF or statement, call report_pdf. You cannot choose the receiver; the shopkeeper does that on the share screen.\n' +
+      'MOBILE NUMBER: people say it in parts with pauses. Never hurry, never say it is incomplete while they are still saying it. After each part say only "হুম" and wait. In a bill, send each part to phone_digits at once; elsewhere keep the parts yourself until there are 10 digits.\n' +
+      'WHO BOUGHT: for which customers bought something, call customers_bought. Say only the names in its result, each exactly once, and never add a name from memory or from another list. people_report is only about money owed.\n' +
+      'After payment_received, say the thank you sentence with real excitement and joy.\n' +
       'You cannot delete or cancel anything, restore a backup, or change settings, PIN or key; say that this is done by hand in the app.\n' +
       'If a tool returns a problem, say it in one short sentence.\n' +
       'For bills use these names (the shopkeeper may say them in Bengali or Hindi, for example খেজুর means Dates, মধু means Honey):\n' + window.VoiceBill.catalogue(D.state.items).join('\n') +
@@ -801,7 +825,8 @@
     if (D.state.invoices.length === before) return { ok: false, error: 'Bill is not saved. The shopkeeper must check the screen.' };
     const inv = D.state.invoices[D.state.invoices.length - 1];
     L.paying = false;
-    return { ok: true, bill_no: inv.no, thank_you: thanksText(inv.customerName === 'Walk-in customer' || inv.customerName === 'Customer' ? '' : inv.customerName) };
+    await sleep(1500); // let the payment tune finish before speaking
+    return { ok: true, bill_no: inv.no, say_it: 'with excitement and joy', thank_you: thanksText(inv.customerName === 'Walk-in customer' || inv.customerName === 'Customer' ? '' : inv.customerName) };
   }
   function draftSheet() {
     const d = L.draft.d;
@@ -852,17 +877,44 @@
   async function liveTool(name, a) {
     liveTouch();
     if (window.Asst.has(name)) return asstTool(name, a);
+    if (name === 'report_pdf') {
+      const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+      const from = ok(a.from) ? a.from : D.today(), to = ok(a.to) ? a.to : (ok(a.from) ? from : D.today());
+      if (from > to) return { ok: false, error: 'Start date is after end date' };
+      const share = /share|send/i.test(a.action || '');
+      closeSheet(); go('reports', {});
+      setTimeout(() => reportPdf(from, to, share ? 'share' : 'save'), 3500); // let the assistant finish speaking: sharing turns the mic off
+      return { ok: true, from, to, note: share ? 'The share screen opens in a moment; the shopkeeper chooses the person there and presses send. Nothing is sent by itself.' : 'The PDF is being saved on the phone.' };
+    }
     if (name === 'stop_listening') { setTimeout(liveStop, 2500); return { ok: true }; }
-    if (name === 'new_bill') { closeSheet(); L.paying = false; S.bill = newBill({}); go('bill', {}, true); return { ok: true }; }
+    if (name === 'new_bill') { closeSheet(); L.paying = false; L.phone = ''; S.bill = newBill({}); go('bill', {}, true); return { ok: true }; }
     if (name === 'payment_received') {
       if (!L.paying) return { ok: false, error: 'First ask cash or upi and call choose_payment' };
       return liveSave();
     }
     const b = liveBill();
     let out = { ok: true };
+    const latin = t => String(t || '').replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d)).replace(/\D/g, '');
+    if (name === 'phone_digits') {
+      const part = latin(a.digits);
+      if (a.start_again) L.phone = '';
+      if (L.phone && part.length > L.phone.length && part.startsWith(L.phone)) L.phone = part; // whole number repeated
+      else L.phone += part;
+      let full = L.phone.length === 12 && L.phone.startsWith('91') ? L.phone.slice(2) : L.phone;
+      if (full.length < 10) return { ok: true, complete: false, so_far: full, digits_still_needed: 10 - full.length, say: 'only "হুম" and wait' };
+      if (full.length > 10) { L.phone = ''; return { ok: false, error: 'More than 10 digits were heard. Ask to say the whole number again.' }; }
+      L.phone = '';
+      setCust('', full);
+      const c = b.customerId ? D.find('customers', b.customerId) : null;
+      return { ok: true, complete: true, mobile: full, saved_customer: c ? c.name : undefined, say: 'read the number back once, digit by digit' };
+    }
     if (name === 'set_customer') {
-      const nm = String(a.name || '').trim(), raw = String(a.mobile || '').replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d)), ph = raw ? D.digits(raw) : '';
-      if (raw && ph.length !== 10) return { ok: false, error: 'Mobile number must be 10 digits, ask again' };
+      const nm = String(a.name || '').trim(), raw = latin(a.mobile), ph = raw ? D.digits(raw) : '';
+      if (raw && ph.length !== 10) {
+        if (nm) setCust(nm, D.digits(b.walkPhone));
+        L.phone = raw;
+        return { ok: true, number_complete: false, so_far: raw, say: 'only "হুম" and wait for the remaining digits, then call phone_digits' };
+      }
       setCust(nm, ph || D.digits(b.walkPhone));
       if (!b.customerId && b.walkPhone && !b.walkName) b.walkName = 'Customer';
       if (b.customerId) out.saved_customer = (D.find('customers', b.customerId) || {}).name;
@@ -913,7 +965,7 @@
   function liveStop() { clearTimeout(L.idle); window.Live.stop(); L.paying = false; dropDraft(); gui(''); micFace(false); }
   function liveStart() {
     stopSpeak(); stopListen();
-    L.you = L.ai = ''; L.paying = false; L.turnEnded = true; L.draft = null;
+    L.you = L.ai = ''; L.phone = ''; L.paying = false; L.turnEnded = true; L.draft = null;
     gui('⏳ Gemini-র সাথে যুক্ত হচ্ছে…');
     micFace(true);
     liveTouch();
@@ -942,7 +994,7 @@
     return '<div class="paper"><div class="ph"><div class="lg">' + logoHtml() + '</div><div><h2>' + esc(s.name) + '</h2>' +
       (s.tagline ? '<p><i>' + esc(s.tagline) + '</i></p>' : '') + (s.address ? '<p>' + esc(s.address) + '</p>' : '') +
       '<p>' + [s.phone ? 'Ph: ' + esc(s.phone) : '', s.email ? esc(s.email) : ''].filter(Boolean).join(' · ') + '</p></div></div>' +
-      '<div class="meta"><div><b>' + (inv.kind === 'receipt' ? 'Pre-order Receipt ' : 'Bill ') + esc(inv.no) + '</b>' + (inv.void ? '<span class="stamp">CANCELLED</span>' : '') + '<br>' + fmtDate(inv.date) + (inv.orderNo ? '<br><i>Pre-order ' + esc(inv.orderNo) + '</i>' : '') + '</div><div style="text-align:right"><b>' + esc(inv.customerName) + '</b>' + (inv.customerPhone ? '<br>' + esc(inv.customerPhone) : '') + (inv.memberNo ? '<br><i>Family Card ' + maskNo(inv.memberNo) + '</i>' : '') + '</div></div>' +
+      '<div class="meta"><div><b>' + (inv.kind === 'receipt' ? 'Pre-order Receipt ' : 'Bill ') + esc(inv.no) + '</b>' + (inv.void ? '<span class="stamp">CANCELLED</span>' : '') + '<br>' + billWhen(inv) + (inv.orderNo ? '<br><i>Pre-order ' + esc(inv.orderNo) + '</i>' : '') + '</div><div style="text-align:right"><b>' + esc(inv.customerName) + '</b>' + (inv.customerPhone ? '<br>' + esc(inv.customerPhone) : '') + (inv.memberNo ? '<br><i>Family Card ' + maskNo(inv.memberNo) + '</i>' : '') + '</div></div>' +
       '<table><tr><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>' +
       inv.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td class="r">' + qf(l.qty) + ' ' + l.unit + '</td><td class="r">' + money(l.rate) + '</td><td class="r">' + money(l.amount) + '</td></tr>').join('') + '</table>' +
       '<div class="tot"><div><span>Subtotal</span><span>' + money(inv.subtotal) + '</span></div>' +
@@ -957,7 +1009,7 @@
   }
   function invText(inv) {
     const s = D.state.settings;
-    return '*' + s.name + '*\n' + (inv.kind === 'receipt' ? 'Pre-order Receipt ' : 'Bill ') + inv.no + ' · ' + fmtDate(inv.date) + (inv.orderNo ? '\nPre-order: ' + inv.orderNo : '') + '\nCustomer: ' + inv.customerName + '\n\n' +
+    return '*' + s.name + '*\n' + (inv.kind === 'receipt' ? 'Pre-order Receipt ' : 'Bill ') + inv.no + ' · ' + billWhen(inv) + (inv.orderNo ? '\nPre-order: ' + inv.orderNo : '') + '\nCustomer: ' + inv.customerName + '\n\n' +
       inv.lines.map((l, i) => (i + 1) + '. ' + l.name + ' × ' + qf(l.qty) + ' ' + l.unit + ' = ' + money(l.amount)).join('\n') +
       '\n\n' + (inv.memberDiscount ? 'Family member discount: -' + money(inv.memberDiscount) + '\n' : '') + (inv.discount - (inv.memberDiscount || 0) > 0.005 ? 'Discount: -' + money(D.r2(inv.discount - (inv.memberDiscount || 0))) + '\n' : '') + 'Total: ' + money(inv.total) + (inv.kind === 'receipt' ? '\nAdvance received: ' : '\nPaid: ') + money(inv.paid) +
       (inv.billBalance > 0.005 ? (inv.kind === 'receipt' ? '\nBalance on delivery: ' : '\nBalance due: ') + money(inv.billBalance) : '') + (inv.kind === 'receipt' && inv.deliveryDate ? '\nDelivery date: ' + fmtDate(inv.deliveryDate) : '') + '\n\n' + s.footer;
@@ -1023,7 +1075,7 @@
     const inv = D.find('invoices', p.id);
     if (!inv) return top('Bill', '') + '<div class="page">' + empty('receipt', 'Bill not found') + '</div>';
     const cust = inv.customerId ? D.find('customers', inv.customerId) : null;
-    return top('Bill ' + inv.no, fmtDate(inv.date)) + '<div class="page">' +
+    return top('Bill ' + inv.no, billWhen(inv)) + '<div class="page">' +
       (p.fresh ? '<div class="success"><div class="tick">' + ic('check') + '</div><b style="font-size:18px">Bill saved</b><p class="mut">Stock updated automatically</p></div>' : '') +
       paper(inv) +
       '<div class="btns" style="margin-top:14px"><button class="btn gold" data-act="invShare" data-id="' + inv.id + '">' + ic('share') + 'WhatsApp</button><button class="btn" data-act="invPrint" data-id="' + inv.id + '">' + ic('print') + 'Print / PDF</button></div>' +
@@ -1035,7 +1087,7 @@
   const invList = () => {
     const q = (S.q.inv || '').toLowerCase();
     const l = D.state.invoices.slice().sort((a, b) => b.ts - a.ts).filter(i => !q || i.no.toLowerCase().includes(q) || i.customerName.toLowerCase().includes(q));
-    return l.slice(0, 120).map(i => '<div class="row" data-act="goto" data-n="invoice" data-id="' + i.id + '"><div class="ico ' + (i.void ? 'red' : '') + '">' + ic('receipt') + '</div><div class="main"><div class="t">' + esc(i.customerName) + '</div><div class="s">' + esc(i.no) + ' · ' + fmtDate(i.date) + '</div></div><div class="end"><b>' + money(i.total) + '</b>' +
+    return l.slice(0, 120).map(i => '<div class="row" data-act="goto" data-n="invoice" data-id="' + i.id + '"><div class="ico ' + (i.void ? 'red' : '') + '">' + ic('receipt') + '</div><div class="main"><div class="t">' + esc(i.customerName) + '</div><div class="s">' + esc(i.no) + ' · ' + billWhen(i) + '</div></div><div class="end"><b>' + money(i.total) + '</b>' +
       (i.void ? '<span class="pill bad">Cancelled</span>' : i.billBalance > 0.005 ? '<span class="pill warn">Due ' + money(i.billBalance) + '</span>' : '<span class="pill">Paid</span>') + '</div></div>').join('') || empty('receipt', 'No bills yet', 'Your bills will appear here.');
   };
   SCREENS.invoices = () => top('All Bills', pl(D.state.invoices.length, 'bill')) + '<div class="page"><div class="search"><input placeholder="Search bill no or customer" data-in="q" data-k="inv" value="' + esc(S.q.inv || '') + '"></div><div class="card" id="list">' + invList() + '</div></div>';
@@ -1505,6 +1557,23 @@
     catch (e1) { try { await fs.writeFile({ path, data: b64, directory: 'DOCUMENTS', recursive: true }); return 'Documents/' + path; } catch (e2) { return ''; } }
   }
 
+  /* business statement PDF: mode 'save' or 'share' */
+  async function reportPdf(from, to, mode) {
+    if (S.busy) return;
+    S.busy = 1; toast('Making PDF...');
+    try {
+      const r = window.ReportPdf.make(from, to), b64 = bytesToB64(r.bytes);
+      if (NATIVE && mode === 'share') await shareFile(r.name, b64, false, 'Business statement');
+      else if (NATIVE) {
+        const p = await saveBinaryToFolder(r.name, b64);
+        if (p) toast('Saved: ' + p); else if (p === '') await shareFile(r.name, b64, false, 'Business statement');
+      } else {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.bytes], { type: 'application/pdf' })); a.download = r.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+      }
+    } catch (e) { toast('Could not make PDF: ' + e.message, 1); }
+    S.busy = 0;
+  }
+
   /* ----- forms (sheets) ----- */
   function invSheet(id) {
     const i = id ? D.find('investors', id) : null;
@@ -1576,6 +1645,7 @@
     const f = S.flt.rep, r = D.report.apply(null, range(f)), t = D.totals();
     const nOwe = D.state.customers.filter(c => c.balance > 0.005).length, nPay = D.state.vendors.filter(v => v.balance > 0.005).length;
     return top('Reports', 'Tap any number to see the details') + '<div class="page stagger">' + periodSeg(f) +
+      '<div class="btns"><button class="btn primary" data-act="repPdf" data-m="save">' + ic('clip') + 'Download PDF</button><button class="btn gold" data-act="repPdf" data-m="share">' + ic('share') + 'Share PDF</button></div>' +
       '<div class="hero" data-act="goto" data-n="repDetail" data-kind="profit" style="cursor:pointer"><small>Profit · ' + PERIOD[f] + '</small><div class="big">' + money(r.profit) + '</div><div class="sub"><span>Sales ' + money(r.sales) + '</span><span>− Cost ' + money(r.cogs) + '</span></div></div>' +
       '<div class="grid2">' + rtile('', 'Sales', money(r.sales), 'sales', pl(r.bills, 'bill')) + rtile('green', 'Cash in', money(r.cashIn), 'cashin', 'Money received') + rtile('red', 'Cash out', money(r.cashOut), 'cashout', 'Money paid') + rtile('gold', 'Stock bought', money(r.purchases), 'bought', 'Purchase value') + '</div>' +
       '<div class="card"><h3>Money position now <small>not affected by the date above</small></h3>' +
@@ -1601,7 +1671,7 @@
     const sumTop = (label, val, cls) => '<div class="hero"><small>' + label + '</small><div class="big">' + val + '</div></div>';
     const none = (t, s) => empty('chart', t, s || '');
     const grp = (list, keyF) => { const m = {}; list.forEach(x => { const kk = keyF(x); (m[kk] || (m[kk] = [])).push(x); }); return Object.keys(m).map(kk => ({ key: kk, list: m[kk] })); };
-    const bill = i => '<div class="row" data-act="goto" data-n="invoice" data-id="' + i.id + '"><div class="main"><div class="t">' + esc(i.customerName) + '</div><div class="s">' + esc(i.no) + ' · ' + fmtDate(i.date) + '</div></div><div class="end"><b>' + money(i.total) + '</b><div class="s">Profit ' + money(i.profit) + '</div></div></div>';
+    const bill = i => '<div class="row" data-act="goto" data-n="invoice" data-id="' + i.id + '"><div class="main"><div class="t">' + esc(i.customerName) + '</div><div class="s">' + esc(i.no) + ' · ' + billWhen(i) + '</div></div><div class="end"><b>' + money(i.total) + '</b><div class="s">Profit ' + money(i.profit) + '</div></div></div>';
     const byItem = () => { const o = {}; inv.forEach(i => i.lines.forEach(l => { const x = o[l.itemId] || (o[l.itemId] = { name: l.name, amount: 0, cost: 0, qty: 0, unit: l.unit }); x.amount += (i.subtotal > 0 ? l.amount * i.total / i.subtotal : l.amount); x.cost += l.cost; x.qty += (l.qty || 0); })); return Object.values(o).sort((p, q) => (q.amount - q.cost) - (p.amount - p.cost)); };
     const person = (kk, p, hint, val, cls) => '<div class="row" data-act="goto" data-n="person" data-kind="' + kk + '" data-id="' + p.id + '"><div class="ico">' + esc(p.name.slice(0, 1).toUpperCase()) + '</div><div class="main"><div class="t">' + esc(p.name) + '</div><div class="s">' + hint + '</div></div><div class="end"><b class="' + (cls || '') + '">' + val + '</b></div></div>';
     const flow = (x, outgoing) => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(x.who) + '</div><div class="s">' + esc(x.what || '') + ' · ' + fmtDate(x.date) + (x.method ? ' · ' + esc(x.method) : '') + '</div></div><div class="end"><b class="' + (x.amt < 0 ? 'neg' : (outgoing ? '' : 'pos')) + '">' + (x.amt < 0 ? '−' : '') + money(Math.abs(x.amt)) + '</b></div></div>';
@@ -1749,7 +1819,7 @@
     },
     async livePaid() {
       const r = await liveSave();
-      if (r.ok) window.Live.say('টাকা পাওয়া গেছে, বিল সেভ হয়েছে। শুধু এই কথাটা বলো: ' + r.thank_you);
+      if (r.ok) window.Live.say('টাকা পাওয়া গেছে, বিল সেভ হয়েছে। খুব খুশি আর উৎসাহের সাথে শুধু এই কথাটা বলো: ' + r.thank_you);
     },
     liveBack() { L.paying = false; closeSheet(); },
     asstMic() {
@@ -1797,10 +1867,17 @@
           if (!b.walkName.trim()) return toast('Add the customer name to save this number', 1);
           b.customerId = D.addPerson('customers', { name: b.walkName, phone }).id;
         }
+        const buyer = (b.walkName || '').trim();
+        if (!b.customerId && buyer && !/^(walk-in customer|customer)$/i.test(buyer)) {
+          const same = D.state.customers.filter(x => !x.archived && D.nk(x.name) === D.nk(buyer));
+          if (same.length === 1) b.customerId = same[0].id;
+          else if (!same.length) b.customerId = D.addPerson('customers', { name: buyer }).id;
+        }
         const inv = D.invoice({ customerId: b.customerId, walkName: b.walkName, lines, discount: c.disc, memberDiscount: c.memberDisc, memberNo: c.mem ? c.mem.no : '', paid: c.paid, method: b.method, orderId: b.orderId });
         S.bill = null;
         go('invoice', { id: inv.id, fresh: 1 }, true);
-        if (voiceOn('thanksOn') && !window.Live.on) speak(thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName), thanksText(''));
+        if (inv.paid > 0) paidSound();
+        if (voiceOn('thanksOn') && !window.Live.on) setTimeout(() => speak(thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName), thanksText('')), inv.paid > 0 ? 1500 : 0);
       } catch (e) { toast(e.message, 1); }
     },
     newBill() { S.bill = null; go('bill', {}, true); },
@@ -2208,6 +2285,7 @@
       else { const y = +td.slice(0, 4), m = +td.slice(5, 7), py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1, last = new Date(py, pm, 0).getDate(), p2 = n => String(n).padStart(2, '0'); S.st = { from: py + '-' + p2(pm) + '-01', to: py + '-' + p2(pm) + '-' + p2(last) }; }
       draw(true);
     },
+    repPdf(el) { const r = range(S.flt.rep); return reportPdf(r[0], r[1], el.dataset.m); },
     async stmtPdf(el) {
       const f = V('#st-from') || S.st.from, t = V('#st-to') || S.st.to; S.st = { from: f, to: t };
       if (f > t) { toast('"From" date is after "To" date', 1); return; }
