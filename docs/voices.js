@@ -1,0 +1,35 @@
+/* All female Gemini voices: the 14 basic ones always, plus the library ones fetched with the shop's key. */
+(function (root) {
+  'use strict';
+  const URL0 = 'https://generativelanguage.googleapis.com/v1beta/voices';
+  const BASIC = ['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr']
+    .map(n => ({ id: n, name: n, lang: '', info: 'basic', basic: true }));
+
+  function tidy(v) {
+    const m = v.prompted || v;
+    const get = k => m[k] || v[k] || '';
+    const lang = String(get('language_code') || get('languageCode'));
+    return { id: v.id, name: v.display_name || v.displayName || v.id, lang, info: [lang, get('accent'), get('pitch'), get('persona')].filter(Boolean).join(' · ') };
+  }
+
+  async function library(key) {
+    const out = [];
+    let token = '';
+    for (let page = 0; page < 6; page++) {
+      const r = await fetch(URL0 + '?type=prebuilt&gender=female&page_size=1000' + (token ? '&page_token=' + encodeURIComponent(token) : ''), { headers: { 'x-goog-api-key': key } });
+      if (!r.ok) throw new Error('Gemini ' + r.status);
+      const j = await r.json();
+      (j.voices || []).forEach(v => { if (v.id && !BASIC.some(b => b.id === v.id)) out.push(tidy(v)); });
+      token = j.next_page_token || j.nextPageToken || '';
+      if (!token) break;
+    }
+    return out;
+  }
+
+  const GROUPS = [['bn', 'বাংলা', v => /^bn/i.test(v.lang)], ['hi', 'হিন্দি', v => /^hi/i.test(v.lang)], ['en', 'ইংরেজি (ভারত)', v => /^en-IN/i.test(v.lang)], ['basic', 'বেসিক ১৪', v => !!v.basic], ['all', 'সব', () => true]];
+  const filter = (list, group, q) => {
+    const g = GROUPS.find(x => x[0] === group) || GROUPS[GROUPS.length - 1], k = String(q || '').trim().toLowerCase();
+    return list.filter(v => g[2](v) && (!k || (v.name + ' ' + v.info).toLowerCase().includes(k)));
+  };
+  root.Voices = { BASIC, GROUPS, library, filter };
+})(window);

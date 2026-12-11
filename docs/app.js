@@ -456,6 +456,7 @@
   /* ---------- talking bill (conversation) + Gemini voice ---------- */
   const GVOICES = ['Tavi'].concat(window.Live.BASIC);
   const gvoice = () => D.state.settings.geminiVoice || 'Tavi';
+  window.Live.setVoiceId(D.state.settings.geminiVoice, D.state.settings.geminiVoiceId); // remember the exact voice picked from the list
   /* one time: the shop asked for Tavi, so move the old choice over */
   if (!D.state.settings.voiceTavi) D.saveSettings({ geminiVoice: 'Tavi', voiceTavi: true });
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -554,6 +555,51 @@
     preparing = false;
     say(done === lines.length ? '✔ সব ' + bnum(done) + 'টা কথা তৈরি' : bnum(done) + ' / ' + bnum(lines.length) + ' তৈরি। বাকিটা পরে আবার চাপো (Gemini-র আজকের সীমা শেষ হতে পারে)।');
   }
+  /* ----- picking a female voice ----- */
+  const VP = { list: [], group: 'all', q: '', loading: false };
+  function vpRows() {
+    const l = window.Voices.filter(VP.list, VP.group, VP.q);
+    return '<p class="mut" style="font-size:13px">' + (VP.loading ? '⏳ লাইব্রেরি থেকে আনছি…' : l.length + ' টা ভয়েস' + (l.length > 80 ? ' (প্রথম ৮০টা দেখাচ্ছি, খুঁজে নাও)' : '')) + '</p>' +
+      l.slice(0, 80).map(v => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(v.name) + (v.name === gvoice() ? ' ✔' : '') + '</div><div class="s">' + esc(v.info) + '</div></div>' +
+        '<button class="btn" data-act="vpHear" data-id="' + esc(v.id) + '">▶ শোনো</button><button class="btn primary" data-act="vpPick" data-id="' + esc(v.id) + '">নাও</button></div>').join('');
+  }
+  function vpDraw() { const e = $('#vp-list'); if (e) e.innerHTML = vpRows(); document.querySelectorAll('[data-act="vpGroup"]').forEach(b => b.classList.toggle('on', b.dataset.v === VP.group)); }
+  async function vpOpen() {
+    const key = (($('#g-key') || {}).value || D.state.settings.geminiKey || '').trim();
+    if (!key) return toast('আগে Gemini API key বসাও', 1);
+    D.saveSettings({ geminiKey: key });
+    VP.list = window.Voices.BASIC.slice(); VP.group = 'all'; VP.q = ''; VP.loading = true;
+    openSheet('<h2>মেয়েদের ভয়েস</h2><div class="seg">' + window.Voices.GROUPS.map(g => '<button data-act="vpGroup" data-v="' + g[0] + '">' + g[1] + '</button>').join('') + '</div>' +
+      '<div class="search"><input id="vp-q" placeholder="নাম দিয়ে খোঁজো, যেমন Tavi"></div><div id="vp-list"></div>');
+    $('#vp-q').addEventListener('input', e => { VP.q = e.target.value; vpDraw(); });
+    vpDraw();
+    try { VP.list = (await window.Voices.library(key)).concat(window.Voices.BASIC).sort((a, b) => a.name.localeCompare(b.name)); }
+    catch (e) { toast('লাইব্রেরি আনা গেল না (' + e.message + '), বেসিক ১৪টা দেখাচ্ছি', 1); }
+    VP.loading = false;
+    vpDraw();
+  }
+  async function vpHear(id) {
+    stopSpeak();
+    if (VP.audio) VP.audio.pause();
+    toast('ভয়েস আনছি…');
+    try {
+      const blob = await gemFetch('আসসালামু আলাইকুম! কেমন আছেন? বলুন, আজ আপনার জন্য কী করতে পারি?', id, D.state.settings.geminiKey.trim());
+      VP.audio = new Audio(URL.createObjectURL(blob));
+      await VP.audio.play();
+    } catch (e) { toast('শোনানো গেল না: ' + e.message, 1); }
+  }
+  function vpPick(id) {
+    const v = VP.list.find(x => x.id === id);
+    if (!v) return;
+    D.saveSettings({ geminiVoice: v.name, geminiVoiceId: v.id, geminiOn: true });
+    window.Live.setVoiceId(v.name, v.id);
+    gcache.clear();
+    if (window.Live.on) liveStop();
+    if (VP.audio) VP.audio.pause();
+    closeSheet(); draw(true);
+    toast(v.name + ' বেছে নেওয়া হলো ✔');
+  }
+
   function stopSpeak() {
     if (gplay) { try { gplay.pause(); } catch (e) { } gplay = null; }
     try { const v = NATIVE && plug('Voice'); if (!v && window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { }
@@ -1737,7 +1783,7 @@
       '<button class="btn primary block" data-act="setSave">Save</button></div>' +
       (NATIVE ? '<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
       '<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
-      '<div class="card"><h3>Gemini voice</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + GVOICES.map(v => '<option' + ((s.geminiVoice || 'Tavi') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
+      '<div class="card"><h3>Gemini voice</h3><button class="btn gold block" style="margin-bottom:12px" data-act="vpOpen">👩 মেয়েদের সব ভয়েস দেখো</button><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + (GVOICES.includes(gvoice()) ? GVOICES : [gvoice()].concat(GVOICES)).map(v => '<option' + ((s.geminiVoice || 'Tavi') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
       '<div class="card"><h3>App lock (PIN)</h3><p class="mut" style="margin-bottom:12px;font-size:14px">' + (window.Lock.isOn() ? 'PIN চালু আছে। অ্যাপ খুললে, বা এক মিনিটের বেশি বাইরে থাকলে PIN চাইবে।' : '৪ সংখ্যার PIN বসালে অন্য কেউ অ্যাপ খুলতে পারবে না।') + '</p>' +
       (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">এখনই লক</button><button class="btn" data-act="lockChange">PIN বদলাও</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">লক বন্ধ করো</button>' : '<button class="btn primary block" data-act="lockSet">PIN বসাও</button>') + '</div>' +
       '<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
@@ -1838,7 +1884,11 @@
     lockNow() { window.Lock.lockNow(); },
     guideStop() { liveStop(); G.token++; G.run = false; gui(''); stopSpeak(); stopListen(); if (G.btn) G.btn(false); closeSheet(); },
     guidePaid() { if (G.btn) G.btn(true); },
-    gvSave() { D.saveSettings({ geminiKey: $('#g-key').value.trim(), geminiVoice: $('#g-voice').value, geminiOn: $('#g-on').checked }); gcache.clear(); gwarned = false; toast('Saved'); },
+    vpOpen() { return vpOpen(); },
+    vpGroup(el) { VP.group = el.dataset.v; vpDraw(); },
+    vpHear(el) { return vpHear(el.dataset.id); },
+    vpPick(el) { vpPick(el.dataset.id); },
+    gvSave() { const same = $('#g-voice').value === gvoice(); D.saveSettings({ geminiKey: $('#g-key').value.trim(), geminiVoice: $('#g-voice').value, geminiVoiceId: same ? D.state.settings.geminiVoiceId || '' : '', geminiOn: $('#g-on').checked }); gcache.clear(); gwarned = false; toast('Saved'); },
     gvPrepare() { ACT.gvSave(); prepareVoice(); },
     gvTest() { ACT.gvSave(); speak('নমস্কার, আমি আপনার ECOLaver সহকারী। বিল করতে বলুন, বিল করো।'); },
     voiceSave() { D.saveSettings({ thanksOn: $('#v-on').checked, thanksMsg: $('#v-msg').value.trim() || THANKS }); toast('Saved'); draw(true); },

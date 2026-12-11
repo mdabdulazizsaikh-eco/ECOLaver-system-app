@@ -173,5 +173,6 @@
 
   const left = () => cur ? Math.max(0, cur.at - cur.ac.currentTime) : 0;
 
-  root.Live = { start, stop, say, left, voiceId, BASIC, get on() { return !!cur; }, _to16k: to16k };
+  const setVoiceId = (name, id) => { if (name && id) found[name] = id; };
+  root.Live = { start, stop, say, left, voiceId, setVoiceId, BASIC, get on() { return !!cur; }, _to16k: to16k };
 })(typeof window !== 'undefined' ? window : globalThis);
