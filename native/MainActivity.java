@@ -1,19 +1,25 @@
 package com.ecolaver.business;
 
-import android.app.Activity;
-import android.content.ActivityNotFoundException;
+import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.SpeechRecognizer;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
-import androidx.activity.result.ActivityResult;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
-import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -25,38 +31,126 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
     }
 
-    /* voice billing: phone's own speech-to-text box and text-to-speech */
-    @CapacitorPlugin(name = "Voice")
+    /* voice billing: speech-to-text inside the app and the phone's text-to-speech */
+    @CapacitorPlugin(name = "Voice", permissions = { @Permission(alias = "mic", strings = { Manifest.permission.RECORD_AUDIO }) })
     public static class VoicePlugin extends Plugin {
         private TextToSpeech tts;
         private boolean ready = false;
 
-        @PluginMethod
-        public void listen(PluginCall call) {
-            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.getString("lang", "bn-IN"));
-            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Name, number, items");
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
-            try {
-                startActivityForResult(call, i, "onSpeech");
-            } catch (ActivityNotFoundException e) {
-                call.reject("Voice typing is not available. Install or enable the Google app.");
+        private SpeechRecognizer rec;
+        private PluginCall waiting;
+        private final Handler ui = new Handler(Looper.getMainLooper());
+        /* the beep of the recogniser plays on one of these */
+        private final int[] beepStreams = { AudioManager.STREAM_MUSIC, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION };
+        private final boolean[] muted = new boolean[3];
+        private final Runnable unmute = () -> setMuted(false);
+
+        private void setMuted(boolean on) {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            for (int i = 0; i < beepStreams.length; i++) {
+                try {
+                    if (on && !muted[i] && !am.isStreamMute(beepStreams[i])) {
+                        am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_MUTE, 0);
+                        muted[i] = true;
+                    } else if (!on && muted[i]) {
+                        am.adjustStreamVolume(beepStreams[i], AudioManager.ADJUST_UNMUTE, 0);
+                        muted[i] = false;
+                    }
+                } catch (SecurityException e) {
+                    /* some phones do not allow this while Do Not Disturb is on */
+                }
             }
         }
 
-        @ActivityCallback
-        private void onSpeech(PluginCall call, ActivityResult result) {
-            if (call == null) return;
-            String text = "";
-            if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-                ArrayList<String> r = result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-                if (r != null && !r.isEmpty()) text = r.get(0);
+        @PluginMethod
+        public void listen(PluginCall call) {
+            if (getPermissionState("mic") != PermissionState.GRANTED) {
+                requestPermissionForAlias("mic", call, "micDone");
+                return;
             }
-            JSObject o = new JSObject();
-            o.put("text", text);
-            call.resolve(o);
+            start(call);
+        }
+
+        @PermissionCallback
+        private void micDone(PluginCall call) {
+            if (getPermissionState("mic") == PermissionState.GRANTED) start(call);
+            else call.reject("Allow the microphone for this app to use voice billing");
+        }
+
+        private void start(final PluginCall call) {
+            ui.post(() -> {
+                finish("", null);
+                if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+                    call.reject("Voice typing is not available. Install or enable the Google app.");
+                    return;
+                }
+                waiting = call;
+                rec = SpeechRecognizer.createSpeechRecognizer(getContext());
+                rec.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) { }
+                    @Override public void onBeginningOfSpeech() { }
+                    @Override public void onRmsChanged(float rms) { }
+                    @Override public void onBufferReceived(byte[] buffer) { }
+                    @Override public void onEndOfSpeech() { }
+                    @Override public void onPartialResults(Bundle partial) { }
+                    @Override public void onEvent(int type, Bundle params) { }
+
+                    @Override public void onResults(Bundle results) {
+                        ArrayList<String> r = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        finish(r != null && !r.isEmpty() ? r.get(0) : "", null);
+                    }
+
+                    @Override public void onError(int error) {
+                        boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT;
+                        finish("", quiet ? null : "Could not hear you (voice error " + error + ")");
+                    }
+                });
+                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.getString("lang", "bn-IN"));
+                i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+                ui.removeCallbacks(unmute);
+                setMuted(true);
+                rec.startListening(i);
+            });
+        }
+
+        /* close the microphone, give the sound back (after the end beep has passed), then answer */
+        private void finish(String text, String error) {
+            final PluginCall call = waiting;
+            waiting = null;
+            if (rec != null) {
+                rec.destroy();
+                rec = null;
+            }
+            if (call == null) return;
+            ui.postDelayed(() -> {
+                if (waiting == null) setMuted(false);
+                if (error != null) {
+                    call.reject(error);
+                    return;
+                }
+                JSObject o = new JSObject();
+                o.put("text", text);
+                call.resolve(o);
+            }, 450);
+        }
+
+        @PluginMethod
+        public void cancel(PluginCall call) {
+            ui.post(() -> finish("", null));
+            call.resolve();
+        }
+
+        @Override
+        protected void handleOnPause() {
+            ui.post(() -> {
+                finish("", null);
+                setMuted(false);
+            });
         }
 
         @PluginMethod

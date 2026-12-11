@@ -400,6 +400,7 @@
       r.start(); toast('Speak now...');
     });
   }
+  function stopListen() { const v = NATIVE && plug('Voice'); if (v && v.cancel) v.cancel().catch(() => { }); }
   async function phoneSpeak(text) {
     const v = NATIVE && plug('Voice');
     try {
@@ -441,39 +442,95 @@
   const gemOn = () => { const s = D.state.settings; return s.geminiOn !== false && !!(s.geminiKey || '').trim(); };
   const gcache = new Map();
   let gplay = null, gwarned = false;
-  function wavUrl(b64, rate) {
-    const bin = atob(b64), n = bin.length, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer);
-    const w = (o, s) => { for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i); };
+  function bytesOf(b64) { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  /* newer models send a ready WAV file, the old one sends raw sound that needs a WAV header */
+  function wavBlob(b64, rate) {
+    const data = bytesOf(b64);
+    if (b64.startsWith('UklGR')) return new Blob([data], { type: 'audio/wav' });
+    const n = data.length, head = new Uint8Array(44), dv = new DataView(head.buffer);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) head[o + i] = s.charCodeAt(i); };
     w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
     dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n, true);
-    for (let i = 0; i < n; i++) buf[44 + i] = bin.charCodeAt(i);
-    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    return new Blob([head, data], { type: 'audio/wav' });
   }
+  /* each model has its own limit, so when one says "too many requests" the next one is tried */
+  const GMODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts'];
+  const gRest = {};
   async function gemFetch(text, voice, key) {
-    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 25000);
-    try {
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=' + encodeURIComponent(key), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal,
-        body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } })
-      });
-      if (!r.ok) throw new Error('Gemini ' + r.status);
-      const j = await r.json();
-      const p = ((((j.candidates || [])[0] || {}).content || {}).parts || []).find(x => x.inlineData || x.inline_data);
-      const d = p && (p.inlineData || p.inline_data);
-      if (!d || !d.data) throw new Error('Gemini sent no audio');
-      const m = /rate=(\d+)/.exec(d.mimeType || d.mime_type || '');
-      return wavUrl(d.data, m ? +m[1] : 24000);
-    } finally { clearTimeout(tm); }
+    let last = 'Gemini is busy';
+    for (const model of GMODELS) {
+      if (Date.now() < (gRest[model] || 0)) continue;
+      const old = model.includes('2.5');
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+      try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: ctl.signal,
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: old ? { prebuiltVoiceConfig: { voiceName: voice } } : { voice } } } })
+        });
+        if (!r.ok) {
+          if (r.status === 429) gRest[model] = Date.now() + 60000;
+          else if (r.status === 403 || r.status === 404) gRest[model] = Date.now() + 3600000;
+          last = 'Gemini ' + r.status; continue;
+        }
+        const j = await r.json();
+        const p = ((((j.candidates || [])[0] || {}).content || {}).parts || []).find(x => x.inlineData || x.inline_data);
+        const d = p && (p.inlineData || p.inline_data);
+        if (!d || !d.data) { last = 'Gemini sent no audio'; continue; }
+        const m = /rate=(\d+)/.exec(d.mimeType || d.mime_type || '');
+        return wavBlob(d.data, m ? +m[1] : 24000);
+      } catch (e) { last = e.name === 'AbortError' ? 'Gemini is slow' : 'No internet'; }
+      finally { clearTimeout(tm); }
+    }
+    throw new Error(last);
   }
+  /* every sound made once is kept on the phone, so it is never asked for again */
+  let vdb = null;
+  function voiceStore(mode, fn) {
+    if (!window.indexedDB) return Promise.resolve(undefined);
+    if (!vdb) vdb = new Promise((res, rej) => { const q = indexedDB.open('ecolaver_voice', 1); q.onupgradeneeded = () => q.result.createObjectStore('a'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+    return vdb.then(db => new Promise((res, rej) => { const q = fn(db.transaction('a', mode).objectStore('a')); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); })).catch(() => undefined);
+  }
+  const voiceKey = text => (D.state.settings.geminiVoice || 'Kore') + '|' + text;
+  const savedSound = text => voiceStore('readonly', s => s.get(voiceKey(text)));
   function gemGet(text) {
-    const s = D.state.settings, voice = s.geminiVoice || 'Kore', k = voice + '|' + text;
+    const k = voiceKey(text);
     if (!gcache.has(k)) {
-      const p = gemFetch(text, voice, s.geminiKey.trim());
+      const p = (async () => {
+        let blob = await savedSound(text);
+        if (!blob) {
+          blob = await gemFetch(text, D.state.settings.geminiVoice || 'Kore', D.state.settings.geminiKey.trim());
+          await voiceStore('readwrite', s => s.put(blob, k));
+        }
+        return URL.createObjectURL(blob);
+      })();
       gcache.set(k, p);
       p.catch(() => gcache.delete(k));
-      if (gcache.size > 60) gcache.delete(gcache.keys().next().value);
     }
     return gcache.get(k);
+  }
+  /* the sentences the assistant always uses */
+  const LINES_FIXED = ['বলুন, বিল করো।', 'বিল করতে বলুন, বিল করো।', 'ঠিক আছে, নাম বলুন।', 'মোবাইল নম্বর বলুন।', 'নম্বরটা বুঝতে পারিনি। ১০ সংখ্যার নম্বর আবার বলুন।', 'নামটা আবার বলুন।',
+    'আইটেম বলুন। শেষ হলে, শেষ বলুন।', 'কোনো আইটেম পাইনি। আইটেম বলুন।', 'আর কী? শেষ হলে, শেষ বলুন।', 'কোনো আইটেম নেই, বিল বন্ধ করলাম।', 'পেমেন্ট ক্যাশ না ইউপিআই?', 'পেমেন্টের ধরন বুঝতে পারিনি। স্ক্রিন থেকে বেছে সেভ করুন।',
+    'সেটিংসে ইউপিআই আইডি বসানো নেই, তাই ক্যাশ ধরছি।', 'ক্যাশ কালেক্ট করুন।', 'অনুগ্রহ করে পেমেন্ট করুন।', 'কিউআর বানাতে পারিনি। ইউপিআই আইডি ঠিক আছে কিনা সেটিংসে দেখুন।', 'শুনতে পাইনি, আবার বলুন।',
+    'বিল হয়েছে। মোট টাকা স্ক্রিনে দেখুন।', 'একটা জিনিস পাইনি। স্ক্রিনে বেছে নিন।'];
+  let preparing = false;
+  async function prepareVoice() {
+    if (preparing) return;
+    if (!gemOn()) return toast('First save your Gemini API key and tick "Use Gemini voice"', 1);
+    preparing = true;
+    const lines = LINES_FIXED.concat(thanksText(''));
+    const say = m => { const e = $('#g-prog'); if (e) e.textContent = m; };
+    let done = 0, fails = 0;
+    for (const line of lines) {
+      while (fails < 4) {
+        say('তৈরি হচ্ছে ' + bnum(done) + ' / ' + bnum(lines.length) + (fails ? ' (Gemini ব্যস্ত, একটু অপেক্ষা)' : ''));
+        try { const had = await savedSound(line); await gemGet(line); done++; fails = 0; if (!had) await sleep(4000); break; }
+        catch (e) { fails++; if (fails < 4) await sleep(65000); }
+      }
+      if (fails >= 4) break;
+    }
+    preparing = false;
+    say(done === lines.length ? '✔ সব ' + bnum(done) + 'টা কথা তৈরি' : bnum(done) + ' / ' + bnum(lines.length) + ' তৈরি। বাকিটা পরে আবার চাপো (Gemini-র আজকের সীমা শেষ হতে পারে)।');
   }
   function stopSpeak() {
     if (gplay) { try { gplay.pause(); } catch (e) { } gplay = null; }
@@ -487,11 +544,17 @@
       const p = a.play(); if (p && p.catch) p.catch(rej);
     });
   }
-  async function speak(text) {
+  const soon = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Gemini is slow')), ms))]);
+  /* spare = a ready-made Gemini sentence to use when this one cannot be made right now */
+  async function speak(text, spare) {
     stopSpeak();
     if (gemOn()) {
-      try { await playUrl(await gemGet(text)); return; }
-      catch (e) { if (!gwarned) { gwarned = true; toast('Gemini voice not working (' + (e.message || e) + '). Using the phone voice.', 1); } }
+      try { await playUrl(await soon(gemGet(text), 7000)); return; }
+      catch (e) {
+        const other = spare && await savedSound(spare);
+        if (other) { try { await playUrl(URL.createObjectURL(other)); return; } catch (x) { } }
+        if (!gwarned) { gwarned = true; toast('Gemini voice not working (' + (e.message || e) + '). Using the phone voice.', 1); }
+      }
     }
     await phoneSpeak(text);
     await sleep(500 + text.length * 80);
@@ -515,7 +578,7 @@
     if (next && gemOn()) gemGet(next).catch(() => { });
     await speak(prompt);
     if (tok !== G.token) return null;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 4; i++) {
       gui('🎤 বলুন…');
       let t = '';
       try { t = await listenOnce(voiceLang()); } catch (e) { toast(e.message || 'Could not hear you', 1); return null; }
@@ -523,7 +586,8 @@
       t = (t || '').trim();
       if (STOPW.test(t) && t.length < 14) return null;
       if (t) return t;
-      if (i === 0) { gui('🔊 শুনতে পাইনি'); await speak('শুনতে পাইনি, আবার বলুন।'); if (tok !== G.token) return null; }
+      if (i === 1) { gui('🔊 শুনতে পাইনি'); await speak('শুনতে পাইনি, আবার বলুন।'); if (tok !== G.token) return null; }
+      else await sleep(200);
     }
     return '';
   }
@@ -610,10 +674,12 @@
       }
       setCust(name, ph); draw(true);
       /* 4. items */
-      let said = 0, iprompt = 'আইটেম বলুন। শেষ হলে, শেষ বলুন।';
+      let said = 0, quiet = 0, iprompt = 'আইটেম বলুন। শেষ হলে, শেষ বলুন।';
       for (let round = 0; round < 25; round++) {
         t = await ask(tok, iprompt);
         if (t === null) return fin();
+        if (!t && ++quiet >= 2) { toast('কিছু শোনা যায়নি। স্ক্রিন থেকে বিল সেভ করতে পারো', 1); return fin(); }
+        if (t) quiet = 0;
         const done = /(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/.test(t);
         const body = t.replace(/(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/g, ' ');
         if (body.trim()) {
@@ -621,7 +687,7 @@
           r.lines.forEach(l => { addVoiceLine(l); said++; });
           S.bill.heard = t; S.bill.vnotes = r.notes; S.bill.unknown = r.unknown; draw(true);
           if (r.unknown.length) {
-            await speak(r.unknown.map(u => u.phrase).join(', ') + ' পাইনি। স্ক্রিনে বেছে নিন।');
+            await speak(r.unknown.map(u => u.phrase).join(', ') + ' পাইনি। স্ক্রিনে বেছে নিন।', 'একটা জিনিস পাইনি। স্ক্রিনে বেছে নিন।');
             if (tok !== G.token) return fin();
           }
         }
@@ -634,8 +700,12 @@
       /* 5. bill ready -> payment method */
       const due = Math.round(c.paid * 100) / 100;
       let method = '';
+      /* make the thank-you sound now, so it is ready the moment payment is done */
+      if (gemOn() && voiceOn('thanksOn')) { const who = (calcBill(S.bill).cust || {}).name || S.bill.walkName; gemGet(thanksText(who)).catch(() => { }); }
+      await speak('বিল হয়েছে। মোট ' + bnum(Math.round(c.total)) + ' টাকা।', 'বিল হয়েছে। মোট টাকা স্ক্রিনে দেখুন।');
+      if (tok !== G.token) return fin();
       for (let i = 0; i < 3 && !method; i++) {
-        t = await ask(tok, (i === 0 ? 'বিল হয়েছে। মোট ' + bnum(Math.round(c.total)) + ' টাকা। ' : '') + 'পেমেন্ট ক্যাশ না ইউপিআই?');
+        t = await ask(tok, 'পেমেন্ট ক্যাশ না ইউপিআই?');
         if (t === null) return fin();
         if (/(ক্যাশ|নগদ|cash)/i.test(t)) method = 'Cash';
         else if (/(ইউ\s?পি\s?আই|upi|কিউ\s?আর|qr|ফোন\s?পে|গুগল\s?পে|পে\s?টি\s?এম|স্ক্যান)/i.test(t)) method = 'UPI';
@@ -1403,7 +1473,7 @@
       '<button class="btn primary block" data-act="setSave">Save</button></div>' +
       (NATIVE ? '<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
       '<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
-      '<div class="card"><h3>Gemini voice</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + GVOICES.map(v => '<option' + ((s.geminiVoice || 'Kore') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
+      '<div class="card"><h3>Gemini voice</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + GVOICES.map(v => '<option' + ((s.geminiVoice || 'Kore') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
       '<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
       '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
       '<div class="card"><h3>Danger zone</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Testing is over? Clear everything and start fresh.</p><button class="btn danger block" data-act="resetAll">Delete all business data</button><button class="btn ghost block" style="margin-top:8px" data-act="resetAll" data-full="1">Delete everything (including company details)</button></div></div>';
@@ -1456,6 +1526,7 @@
       if (S.busyVoice) return;
       S.busyVoice = 1;
       try {
+        toast('বলুন…');
         const text = await listenOnce(voiceLang());
         if (text && cur.n === 'bill' && S.bill) applyVoice(text);
       } catch (e) { toast(e.message || 'Could not hear you', 1); }
@@ -1476,9 +1547,10 @@
     },
     voiceTest() { speak(thanksText('রহিম')); },
     guideStart() { guideRun(); },
-    guideStop() { G.token++; G.run = false; gui(''); stopSpeak(); if (G.btn) G.btn(false); closeSheet(); },
+    guideStop() { G.token++; G.run = false; gui(''); stopSpeak(); stopListen(); if (G.btn) G.btn(false); closeSheet(); },
     guidePaid() { if (G.btn) G.btn(true); },
     gvSave() { D.saveSettings({ geminiKey: $('#g-key').value.trim(), geminiVoice: $('#g-voice').value, geminiOn: $('#g-on').checked }); gcache.clear(); gwarned = false; toast('Saved'); },
+    gvPrepare() { ACT.gvSave(); prepareVoice(); },
     gvTest() { ACT.gvSave(); speak('নমস্কার, আমি আপনার ECOLaver সহকারী। বিল করতে বলুন, বিল করো।'); },
     voiceSave() { D.saveSettings({ thanksOn: $('#v-on').checked, thanksMsg: $('#v-msg').value.trim() || THANKS }); toast('Saved'); draw(true); },
     billCust() { pickPerson('customers', id => { S.bill.customerId = id; S.bill.paid = null; draw(true); }); },
@@ -1509,7 +1581,7 @@
         const inv = D.invoice({ customerId: b.customerId, walkName: b.walkName, lines, discount: c.disc, memberDiscount: c.memberDisc, memberNo: c.mem ? c.mem.no : '', paid: c.paid, method: b.method, orderId: b.orderId });
         S.bill = null;
         go('invoice', { id: inv.id, fresh: 1 }, true);
-        if (voiceOn('thanksOn')) speak(thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName));
+        if (voiceOn('thanksOn')) speak(thanksText(inv.customerName === 'Walk-in customer' ? '' : inv.customerName), thanksText(''));
       } catch (e) { toast(e.message, 1); }
     },
     newBill() { S.bill = null; go('bill', {}, true); },
