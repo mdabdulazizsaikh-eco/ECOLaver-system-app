@@ -49,7 +49,7 @@
     s.ac.resume();
     if (o.spkId && s.ac.setSinkId) { try { s.ac.setSinkId(o.spkId).catch(() => { }); } catch (e) { } } // chosen speaker (Chrome)
     try {
-      s.mic = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, o.micId ? { deviceId: { ideal: o.micId } } : {}) });
+      s.mic = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ echoCancellation: !o.btMode, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, o.micId ? { deviceId: { ideal: o.micId } } : {}) });
     } catch (e) { return fail(s, 'Allow the microphone for this app'); }
     if (s.closed) return s.mic.getTracks().forEach(t => t.stop());
     s.src = s.ac.createMediaStreamSource(s.mic);
