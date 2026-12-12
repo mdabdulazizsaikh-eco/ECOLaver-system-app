@@ -4,26 +4,14 @@
   const W = 1240, H = 1754, P = 70, F = 'system-ui, Roboto, Arial, sans-serif';
 
   function data(from, to) {
-    const D = root.DB, st = D.state;
-    const inv = st.invoices.filter(i => !i.void && i.date >= from && i.date <= to).sort((a, b) => a.ts - b.ts);
-    const r = D.report(from, to), cf = D.cashFlow(from, to);
-    if (from === '0000-01-01') from = inv.map(i => i.date).concat(cf.ins, cf.outs).map(x => x.date || x).sort()[0] || D.today();
+    const D = root.DB;
+    const r = D.dayReport(from, to);
+    if (from === '0000-01-01') from = r.lines.map(x => x.date).concat(r.extras.map(x => x.date)).sort()[0] || D.today();
     if (to === '9999-12-31') to = D.today();
-    const rows = cf.ins.map(x => Object.assign({ in: x.amt, out: 0 }, x)).concat(cf.outs.map(x => Object.assign({ in: 0, out: x.amt }, x)))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
-    let bal = 0;
-    rows.forEach(x => { bal = D.r2(bal + x.in - x.out); x.bal = bal; });
-    const items = {};
-    inv.forEach(i => i.lines.forEach(l => {
-      const it = D.item(l.itemId), k = it ? it.id : l.name + '|' + l.unit;
-      const o = items[k] || (items[k] = { name: l.name, unit: it ? it.unit : l.unit, qty: 0, amount: 0, profit: 0 });
-      const net = i.subtotal > 0 ? l.amount * i.total / i.subtotal : l.amount;
-      o.qty += it ? l.qtyBase : l.qty; o.amount += net; o.profit += net - l.cost;
-    }));
-    return { from, to, r, rows, inv, net: bal, items: Object.values(items).sort((a, b) => b.amount - a.amount) };
+    return Object.assign(r, { from, to });
   }
 
-  function draw(d) {
+  function draw(d, kind) {
     const D = root.DB, s = D.state.settings, pages = [];
     let x, y;
     const money = n => D.money(n);
@@ -40,8 +28,8 @@
       x.fillStyle = '#00552c'; x.fillRect(0, 0, W, 150); x.fillStyle = '#eec32f'; x.fillRect(0, 150, W, 6);
       text(s.name, P, 68, 40, true, '#fff', false, 700);
       text([s.address, s.phone ? 'Ph: ' + s.phone : ''].filter(Boolean).join(' · '), P, 112, 20, false, '#fff', false, 750);
-      text('BUSINESS STATEMENT', W - P, 68, 28, true, '#fff', true);
-      text(day(d.from) + ' to ' + day(d.to), W - P, 112, 22, false, '#fff', true);
+      text(kind === 'raw' ? 'RAW MATERIAL STOCK' : kind === 'product' ? 'PRODUCT STOCK' : 'SHOP REPORT', W - P, 68, 28, true, '#fff', true);
+      text(kind ? 'As on ' + day(D.today()) : day(d.from) + ' to ' + day(d.to), W - P, 112, 22, false, '#fff', true);
       y = 210;
     }
     /* cols: [label, width, right?] */
@@ -58,30 +46,53 @@
       rows.forEach(row => {
         if (y > H - 130) { page(); head(); }
         let px = P;
-        cols.forEach((c, i) => { text(row[i], c[2] ? px + c[1] - 8 : px + 8, y + 26, 19, false, '#111', c[2], c[1] - 16); px += c[1]; });
+        const bold = row.bold, cells = row.bold ? row.cells : row;
+        if (bold) { x.fillStyle = '#f4f7f5'; x.fillRect(P, y, W - P * 2, 40); }
+        cols.forEach((c, i) => { text(cells[i], c[2] ? px + c[1] - 8 : px + 8, y + 26, 19, !!bold, '#111', c[2], c[1] - 16); px += c[1]; });
         x.fillStyle = '#e5e5e5'; x.fillRect(P, y + 39, W - P * 2, 1);
         y += 40;
       });
       y += 24;
     }
     page();
-    [['Sales', money(d.r.sales)], ['Bills', d.r.bills], ['Profit', money(d.r.profit)], ['Money received', money(d.r.cashIn)], ['Money paid', money(d.r.cashOut)], ['Net (received − paid)', money(d.net)]]
-      .forEach((a, i) => { const px = P + (i % 3) * 367, py = y + Math.floor(i / 3) * 92; x.fillStyle = '#f4f7f5'; x.fillRect(px, py, 355, 80); text(a[0], px + 16, py + 30, 19, false, '#666'); text(a[1], px + 16, py + 66, 30, true, '#111', false, 320); });
-    y += 200;
-    table('Money in and out', [['Date', 140], ['Particulars', 480], ['In', 160, 1], ['Out', 160, 1], ['Balance', 160, 1]],
-      d.rows.map(e => [day(e.date), e.who + ' · ' + e.what + (e.method ? ' · ' + e.method : ''), e.in ? money(e.in) : '', e.out ? money(e.out) : '', money(e.bal)]));
-    table('Product wise sales', [['Product', 560], ['Quantity', 180, 1], ['Sales', 180, 1], ['Profit', 180, 1]],
-      d.items.map(i => [i.name, D.qtyFmt(i.qty) + ' ' + i.unit, money(i.amount), money(i.profit)]));
-    table('Bills', [['Date', 140], ['Time', 130], ['Bill no', 150], ['Customer', 360], ['Total', 160, 1], ['Paid', 160, 1]],
-      d.inv.map(i => [day(i.date), i.ts ? new Date(i.ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }) : '', i.no, i.customerName, money(i.total), money(i.paid)]));
+    const qf = n => D.qtyFmt(n);
+    const time = ts => ts ? new Date(ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }) : '';
+    if (kind === 'raw') {
+      const rows = d.raw.map(i => [i.name, i.kind === 'raw' ? 'Raw material' : 'Packaging / sticker', qf(i.stock) + ' ' + i.unit, money(i.cost), money(i.worth)]);
+      table('Raw material, packaging and stickers', [['Name', 400], ['Type', 220], ['In stock', 180, 1], ['Cost each', 150, 1], ['Worth', 150, 1]], rows.concat([{ bold: 1, cells: ['Total worth', '', '', '', money(D.r2(D.sum(d.raw.map(i => i.worth))))] }]));
+    } else if (kind === 'product') {
+      const cats = {};
+      d.products.forEach(i => (cats[i.category] = cats[i.category] || []).push(i));
+      Object.keys(cats).forEach(c => table(c, [['Product', 420], ['In stock', 200, 1], ['Almost-finished limit', 200, 1], ['Status', 140], ['Price', 140, 1]],
+        cats[c].map(i => [i.name, qf(i.stock) + ' ' + i.unit, i.low ? qf(i.low) + ' ' + i.unit : '', i.state === 'out' ? 'FINISHED' : i.state === 'almost' ? 'Almost' : '', i.price ? money(i.price) : ''])));
+      if (!d.products.length) table('Products', [['Product', 1100]], []);
+    } else {
+      [['Total sales', money(d.sales)], ['Product cost', money(d.cost)], ['Extra costs', money(d.extra)], ['Profit', money(d.profit)]]
+        .forEach((a, i) => { const px = P + (i % 2) * 552, py = y + Math.floor(i / 2) * 100; x.fillStyle = i === 3 ? '#e4f2ea' : '#f4f7f5'; x.fillRect(px, py, 540, 88); text(a[0], px + 16, py + 32, 20, false, '#666'); text(a[1], px + 16, py + 72, 36, true, i === 3 && d.profit < 0 ? '#b00020' : '#111', false, 500); });
+      y += 220;
+      text('Product cost = raw material, trip, packaging, sticker and packing labour of the sold packets.', P, y, 17, false, '#777', false, 1100); y += 26;
+      text('Extra costs = food, fare, labour and other costs written in the notebook.', P, y, 17, false, '#777', false, 1100); y += 34;
+      table('Extra costs', [['Date', 140], ['Head', 220], ['Work', 380], ['Paid to', 200], ['Amount', 160, 1]], d.extras.map(e => [day(e.date), e.head, e.work, e.who, money(e.amount)]).concat(d.extras.length ? [{ bold: 1, cells: ['Total', '', '', '', money(d.extra)] }] : []));
+      const sv = x => qf(x.stock) + ' ' + x.unit;
+      table('Stock-out: finished products', [['Category', 300], ['Product', 520], ['In stock', 280, 1]], d.out.map(x => [x.category, x.name, sv(x)]));
+      if (d.almost.length) table('Almost finished', [['Category', 300], ['Product', 520], ['Left', 280, 1]], d.almost.map(x => [x.category, x.name, sv(x)]));
+      const cats = {};
+      d.products.forEach(i => (cats[i.category] = cats[i.category] || []).push(i));
+      table('Current stock: Products', [['Category', 300], ['Product', 520], ['In stock', 280, 1]], d.products.map(i => [i.category, i.name, sv(i)]));
+      table('Current stock: Raw material (with packaging and stickers)', [['Name', 520], ['Type', 300], ['In stock', 280, 1]], d.raw.map(i => [i.name, i.kind === 'raw' ? 'Raw material' : 'Packaging / sticker', qf(i.stock) + ' ' + i.unit]));
+      table('All bills', [['Date', 120], ['Time', 110], ['Customer', 210], ['Bill no', 110], ['Product', 260], ['Qty', 110, 1], ['Rate', 90, 1], ['Bill total', 90, 1]],
+        d.lines.map(l => [day(l.date), time(l.ts), l.customer, l.no, l.product, qf(l.qty) + ' ' + l.unit, money(l.rate), l.total == null ? '' : money(l.total)]).concat([{ bold: 1, cells: ['Sub-total', '', d.bills + (d.bills === 1 ? ' bill' : ' bills'), '', '', '', '', money(d.billsTotal)] }]));
+    }
     pages.forEach((c, i) => { x = c.getContext('2d'); text('Page ' + (i + 1) + ' of ' + pages.length, W - P, H - 50, 18, false, '#777', true); });
     return pages;
   }
 
-  function make(from, to) {
-    const d = data(from, to);
-    const jp = draw(d).map(p => { const bin = atob(p.toDataURL('image/jpeg', 0.92).split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return { w: p.width, h: p.height, jpeg: u }; });
-    return { bytes: root.makePdf(jp, 'Statement ' + d.from + ' to ' + d.to), pages: jp.length, name: 'ECOLaver-Business-Statement-' + d.from + '-to-' + d.to + '.pdf', from: d.from, to: d.to };
+  const D0 = () => root.DB;
+  function make(from, to, kind) {
+    const d = data(kind ? '0000-01-01' : from, kind ? '9999-12-31' : to);
+    const jp = draw(d, kind).map(p => { const bin = atob(p.toDataURL('image/jpeg', 0.92).split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return { w: p.width, h: p.height, jpeg: u }; });
+    const label = kind === 'raw' ? 'Raw-Material-Stock-' + D0().today() : kind === 'product' ? 'Product-Stock-' + D0().today() : 'Report-' + d.from + '-to-' + d.to;
+    return { bytes: root.makePdf(jp, (kind ? 'Stock ' : 'Report ') + d.from + ' to ' + d.to), pages: jp.length, name: 'ECOLaver-' + label + '.pdf', from: d.from, to: d.to };
   }
   root.ReportPdf = { make, data };
 })(window);

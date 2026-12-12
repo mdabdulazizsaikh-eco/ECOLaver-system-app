@@ -47,8 +47,9 @@
     const s = { o, ac: new AC(), ws: null, mic: null, node: null, src: null, playing: [], at: 0, ready: false, model: 0, models: modelsFor(o.voice), voice: o.voice, closed: false, retries: 0, waiting: [], handle: '' };
     cur = s;
     s.ac.resume();
+    if (o.spkId && s.ac.setSinkId) { try { s.ac.setSinkId(o.spkId).catch(() => { }); } catch (e) { } } // chosen speaker (Chrome)
     try {
-      s.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      s.mic = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, o.micId ? { deviceId: { ideal: o.micId } } : {}) });
     } catch (e) { return fail(s, 'Allow the microphone for this app'); }
     if (s.closed) return s.mic.getTracks().forEach(t => t.stop());
     s.src = s.ac.createMediaStreamSource(s.mic);
@@ -191,8 +192,15 @@
     s.o.onFail(why);
   }
 
+  /* mics and speakers of this computer (asks for the mic once, so that the names show) */
+  async function devices() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) throw new Error('This browser cannot list devices');
+    try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch (e) { }
+    const l = await navigator.mediaDevices.enumerateDevices(), pick = k => l.filter(d => d.kind === k).map(d => ({ id: d.deviceId, label: d.label }));
+    return { mics: pick('audioinput'), spk: pick('audiooutput') };
+  }
   const left = () => cur ? Math.max(0, cur.at - cur.ac.currentTime) : 0;
 
   const setVoiceId = (name, id) => { if (name && id) found[name] = id; };
-  root.Live = { start, stop, say, left, voiceId, setVoiceId, BASIC, get on() { return !!cur; }, _to16k: to16k };
+  root.Live = { devices, start, stop, say, left, voiceId, setVoiceId, BASIC, get on() { return !!cur; }, _to16k: to16k };
 })(typeof window !== 'undefined' ? window : globalThis);

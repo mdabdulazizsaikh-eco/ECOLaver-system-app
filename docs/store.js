@@ -47,11 +47,11 @@
       v: 2,
       settings: {
         name: 'ECOLaver', tagline: 'Choose nature, live better', address: '', phone: '', email: '',
-        upi: '', logo: '', invoicePrefix: 'EL-', footer: 'Thank you for choosing nature!', lowDefault: 5, memberPct: 5, cardFee: 599
+        upi: '', logo: '', invoicePrefix: 'EL-', footer: 'Thank you for choosing nature!', lowDefault: 5, memberPct: 5, cardFee: 599, asstNotes: []
       },
       items: [], customers: [], vendors: [], purchases: [], batches: [], invoices: [], orders: [], vorders: [], adjustments: [],
       investors: [], deposits: [], spends: [],
-      heads: [{ id: 'h_shop', name: 'Shop construction', extra: false }, { id: 'h_deco', name: 'Shop decoration', extra: false }, { id: 'h_extra', name: 'Extra expenses', extra: true }],
+      heads: [{ id: 'h_shop', name: 'Shop construction', extra: false }, { id: 'h_deco', name: 'Shop decoration', extra: false }, { id: 'h_extra', name: 'Extra expenses', extra: true }, { id: 'h_labour', name: 'Labour', extra: true }],
       counters: { invoice: 1, purchase: 1, order: 1, vorder: 1 }
     };
   }
@@ -65,6 +65,8 @@
     state = Object.assign(f, d);
     state.settings = Object.assign(f.settings, d.settings || {});
     state.counters = Object.assign(f.counters, d.counters || {});
+    if (!Array.isArray(state.settings.asstNotes)) state.settings.asstNotes = [];
+    if (!(state.heads || []).some(h => nk(h.name) === 'labour')) state.heads.push({ id: 'h_labour', name: 'Labour', extra: true }); // old data gets the new head
     state.v = 2;
   }
 
@@ -451,7 +453,7 @@
     return { raw: r4(rawPart), pack: r4(packPart), total: r4(rawPart + packPart) };
   }
 
-  function packPlan(rawId, entries, extra) {
+  function packPlan(rawId, entries, extra, labour) {
     const raw = item(rawId);
     const groups = packGroups(rawId);
     const list = (entries || []).map(e => ({ g: groups.find(x => x.key === +e.key), count: +e.count || 0, price: +e.price || 0 })).filter(x => x.g && x.count > 0);
@@ -462,11 +464,11 @@
     if (raw.stock + 1e-9 < rawNeed) short.push({ name: raw.name, need: rawNeed, have: raw.stock, unit: raw.unit });
     Object.keys(packNeed).forEach(id => { const p = item(id); if (p.stock + 1e-9 < packNeed[id]) short.push({ name: p.name, need: packNeed[id], have: p.stock, unit: 'pcs' }); });
     const w = sum(list.map(x => x.count * x.g.key));
-    const ex = Math.max(+extra || 0, 0);
+    const ex = Math.max(+extra || 0, 0), lab = Math.max(+labour || 0, 0), pcs = sum(list.map(x => x.count));
     const rows = list.map(x => {
       const c = packetCost(rawId, x.g);
       const share = w > 0 ? ex * (x.count * x.g.key) / w : 0;
-      const perExtra = share / x.count;
+      const perExtra = share / x.count + (pcs > 0 ? lab / pcs : 0); // labour is shared by packets, other cost by weight
       return { key: x.g.key, count: x.count, price: x.price, cost: r4(c.total + perExtra), group: x.g };
     });
     return { raw, list, rows, rawNeed, packNeed, short, totalCost: r2(sum(rows.map(r => r.cost * r.count))) };
@@ -475,7 +477,7 @@
   function pack(d) {
     const raw = item(d.rawId);
     if (!raw || raw.kind !== 'raw') throw new Error('Choose a raw material');
-    const plan = packPlan(d.rawId, d.entries, d.extra);
+    const plan = packPlan(d.rawId, d.entries, d.extra, d.labour);
     if (!plan.rows.length) throw new Error('Enter how many packets you made');
     if (plan.short.length && !d.force) {
       const e = new Error('Not enough stock: ' + plan.short.map(s => s.name).join(', '));
@@ -500,7 +502,7 @@
       if (r.price > 0) pr.price = r.price;
       return { productId: pr.id, name: pr.name, count: r.count, unitCost: r2(r.cost) };
     });
-    const b = { id: uid(), date: today(), ts: Date.now(), rawId: raw.id, rawName: raw.name, rawUsed: plan.rawNeed, rawUnit: raw.unit, entries, packUsed, total: plan.totalCost };
+    const b = { id: uid(), date: today(), ts: Date.now(), rawId: raw.id, rawName: raw.name, rawUsed: plan.rawNeed, rawUnit: raw.unit, entries, packUsed, total: plan.totalCost, labour: Math.max(+d.labour || 0, 0) };
     state.batches.push(b);
     save();
     return b;
@@ -595,6 +597,22 @@
       if (o) { o.status = 'pending'; o.invoiceId = ''; }
     }
     save();
+  }
+
+  /* Give (more) discount on a bill that is already saved. The customer account and the profit follow. */
+  function discountInvoice(id, disc) {
+    const inv = find('invoices', id);
+    if (!inv || inv.void) throw new Error('Cannot change this bill');
+    disc = r2(Math.min(Math.max(+disc || 0, 0), inv.subtotal));
+    const total = r2(inv.subtotal - disc), diff = r2(total - inv.total);
+    const cust = inv.customerId ? find('customers', inv.customerId) : null;
+    if (cust && total < inv.paid - 0.005) throw new Error('The customer already paid more than the new total');
+    inv.discount = disc; inv.total = total; inv.profit = r2(total - inv.cogs);
+    if (!cust) inv.paid = total;
+    inv.billBalance = r2(total - inv.paid - (inv.advanceUsed || 0));
+    if (cust && diff) ledger(cust, 'discount', 'Discount on bill ' + inv.no, diff, inv.id, '', today());
+    save();
+    return inv;
   }
 
   /* Delete a bill completely (as if it never happened). */
@@ -779,6 +797,53 @@
     };
   }
 
+
+  /* ---------- low-stock limits, day report, stock lists ---------- */
+  function setLow(id, n) {
+    const it = item(id);
+    if (!it) throw new Error('Not found');
+    it.low = Math.max(+n || 0, 0);
+    save();
+    return it;
+  }
+  const category = i => { const raw = i.rawId ? item(i.rawId) : null; return raw ? raw.name : i.name; };
+  /* finished products and products that are almost finished (only when a limit is set) */
+  function stockStatus() {
+    const rows = state.items.filter(i => !i.archived && i.kind === 'product').map(i => ({
+      id: i.id, category: category(i), name: i.name, stock: r3(i.stock), unit: i.rawId ? 'pcs' : i.unit, low: i.low || 0, price: i.price, cost: r2(i.cost),
+      state: i.stock <= 1e-9 ? 'out' : (i.low > 0 && i.stock <= i.low ? 'almost' : 'ok')
+    })).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    return { products: rows, out: rows.filter(x => x.state === 'out'), almost: rows.filter(x => x.state === 'almost') };
+  }
+  function rawStockRows() {
+    return state.items.filter(i => !i.archived && (i.kind === 'raw' || i.kind === 'pack')).map(i => ({
+      id: i.id, kind: i.kind, name: i.name, stock: r3(i.stock), unit: i.unit, cost: r2(i.cost), worth: r2(Math.max(i.stock, 0) * i.cost)
+    })).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'raw' ? -1 : 1) || a.name.localeCompare(b.name));
+  }
+  /* the daily report: sales, cost of the sold packets (already holds raw material, trips, packing, labour), extra costs, profit */
+  function dayReport(from, to) {
+    const inv = state.invoices.filter(i => !i.void && i.date >= from && i.date <= to).sort((a, b) => (a.date + String(a.ts).padStart(15, '0')).localeCompare(b.date + String(b.ts).padStart(15, '0')));
+    const extraHeads = new Set(state.heads.filter(h => h.extra).map(h => h.id));
+    const extras = state.spends.filter(x => extraHeads.has(x.headId) && x.date >= from && x.date <= to).sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts)
+      .map(x => ({ date: x.date, head: (find('heads', x.headId) || {}).name || '', work: x.work, who: x.who, amount: x.amount }));
+    const sales = r2(sum(inv.map(i => i.total))), cost = r2(sum(inv.map(i => i.cogs))), extra = r2(sum(extras.map(x => x.amount)));
+    const lines = [];
+    inv.forEach(i => i.lines.forEach((l, k) => lines.push({ date: i.date, ts: i.ts, no: i.no, customer: i.customerName, product: l.name, qty: l.qty, unit: l.unit, rate: l.rate, total: k === 0 ? i.total : null })));
+    const ss = stockStatus();
+    return { from, to, bills: inv.length, sales, cost, extra, extras, profit: r2(sales - cost - extra), lines, billsTotal: sales, out: ss.out, almost: ss.almost, products: ss.products, raw: rawStockRows() };
+  }
+  function addNote(text) {
+    text = clean(text);
+    if (text.length < 4) throw new Error('Write the line in a few words');
+    if (text.length > 300) throw new Error('Too long, keep it under 300 letters');
+    if (/api\s*key|gemini\s*key|password|passcode|পাসওয়ার্ড|\bpin\b|পিন/i.test(text)) throw new Error('Do not write a key, PIN or password here');
+    const l = state.settings.asstNotes || (state.settings.asstNotes = []);
+    if (l.length >= 40) throw new Error('Already 40 lines. Delete an old one first.');
+    if (l.some(x => nk(x) === nk(text))) throw new Error('This line is already there');
+    l.push(text); save(); return text;
+  }
+  function removeNote(i) { const l = state.settings.asstNotes || []; l.splice(+i, 1); save(); }
+
   /* ---------- backup ---------- */
   /* run a change on a throw-away copy: shows what would happen (or why it cannot), saves nothing */
   function dryRun(fn) {
@@ -939,7 +1004,7 @@
     get state() { return state; }, get lastError() { return lastError; }, get notice() { return notice; },
     item, find, rawItems, findRaw, places, addPerson, updatePerson, removePerson, payment, deleteLedgerEntry,
     updateItem, addItem, cashFlow, addInvestor, updateInvestor, removeInvestor, addDeposit, updateDeposit, deleteDeposit, addHead, renameHead, removeHead, addSpend, updateSpend, deleteSpend, fundSummary, fundStatement, specialists, removeItem, stockAdjust, purchase, deletePurchase, packGroups, rawsWithPacks, packetCost, packPlan, pack, undoBatch, suggest,
-    stockIssues, vendorOrder, cancelVendorOrder, deleteVendorOrder, invoice, voidInvoice, deleteInvoice, order, cancelOrder, deleteOrder, movements, totals, lastDays, report,
+    discountInvoice, setLow, stockStatus, rawStockRows, dayReport, addNote, removeNote, undoBatch2: undoBatch, stockIssues, vendorOrder, cancelVendorOrder, deleteVendorOrder, invoice, voidInvoice, deleteInvoice, order, cancelOrder, deleteOrder, movements, totals, lastDays, report,
     exportJSON, dryRun, importJSON, resetAll, saveSettings, hasSaved, restoreText
   };
 

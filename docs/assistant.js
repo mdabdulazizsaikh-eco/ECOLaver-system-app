@@ -19,6 +19,7 @@
     { name: 'people_report', description: 'Who owes money, or the account of one customer or vendor. NOT for who bought on a day.', parameters: OBJ({ kind: KINDP, name: STR('Name or mobile number, empty for everyone with a balance') }, ['kind']) },
     { name: 'bill_list', description: 'List of bills in a period.', parameters: OBJ({ from: FROM, to: TO, customer: STR('Customer name') }) },
     { name: 'customers_bought', description: 'Which customers bought in a period: their names, mobile, amount, items and time. Use for any question like who bought today.', parameters: OBJ({ from: FROM, to: TO }) },
+    { name: 'daily_report', description: 'The shop report for a period: total sales, product cost, extra costs, final profit, products that are finished or almost finished. Use for profit questions and "what is finished".', parameters: OBJ({ from: FROM, to: TO }) },
     { name: 'order_list', description: 'Pre-orders that are still pending.' },
     { name: 'fund_report', description: 'Investors, money put in and shop expenses.' },
     { name: 'open_screen', description: 'Show a screen of the app.', parameters: OBJ({ screen: STR('home, stock, bill, bills, people, reports, orders, pack, buy, purchases, fund, cards, settings or more') }, ['screen']) },
@@ -30,17 +31,29 @@
     { name: 'draft_new_item', description: 'Prepare a new item in the stock list, with its opening stock. Saves nothing yet.', parameters: OBJ({ name: STR('Item name'), unit: STR('kg, g, litre, ml or pcs'), stock: NUM('Opening stock'), cost: NUM('Cost per unit'), price: NUM('Selling price per unit') }, ['name', 'unit']) },
     { name: 'draft_stock_correction', description: 'Prepare a correction of the stock count. Saves nothing yet.', parameters: OBJ({ item: STR('Item name'), new_stock: NUM('The real stock now'), reason: STR('Why') }, ['item', 'new_stock']) },
     { name: 'draft_price', description: 'Prepare a new selling price. Saves nothing yet.', parameters: OBJ({ item: STR('Item name'), price: NUM('New selling price') }, ['item', 'price']) },
-    { name: 'draft_packing', description: 'Prepare packing: raw goods into packets. Saves nothing yet.', parameters: OBJ({ raw: STR('Raw material name'), packs: LIST({ size: NUM('Packet size'), unit: STR('g, kg, ml or litre'), count: NUM('Number of packets made'), price: NUM('Selling price of one, if said') }, ['size', 'unit', 'count']) }, ['raw', 'packs']) },
+    { name: 'draft_packing', description: 'Prepare packing: raw goods into packets. Saves nothing yet.', parameters: OBJ({ raw: STR('Raw material name'), packs: LIST({ size: NUM('Packet size'), unit: STR('g, kg, ml or litre'), count: NUM('Number of packets made'), price: NUM('Selling price of one, if said') }, ['size', 'unit', 'count']), labour: NUM('Labour cost for this whole packing, if said'), extra_cost: NUM('Other cost for this packing (gas, etc.), if said') }, ['raw', 'packs']) },
     { name: 'draft_person', description: 'Prepare a new customer or vendor. Saves nothing yet.', parameters: OBJ({ kind: KINDP, name: STR('Name'), mobile: STR('Mobile number'), address: STR('Address') }, ['kind', 'name']) },
     { name: 'draft_payment', description: 'Prepare money received from a customer or paid to a vendor. Saves nothing yet.', parameters: OBJ({ kind: KINDP, name: STR('Name or mobile'), amount: NUM('Rupees'), method: STR('Cash or UPI'), advance: BOOL('This is an advance') }, ['kind', 'name', 'amount']) },
     { name: 'draft_expense', description: 'Prepare a shop expense in the investor notebook. Saves nothing yet.', parameters: OBJ({ head: STR('Expense head'), work: STR('What the money was spent on'), amount: NUM('Rupees'), who: STR('Paid to'), source: STR('fund (investor money) or pocket (own money)'), method: STR('Cash or UPI') }, ['head', 'work', 'amount']) },
     { name: 'draft_investment', description: 'Prepare money put in by an investor. Saves nothing yet.', parameters: OBJ({ investor: STR('Investor name'), amount: NUM('Rupees'), method: STR('Cash or UPI') }, ['investor', 'amount']) },
     { name: 'draft_order', description: 'Prepare a pre-order from a customer. Saves nothing yet.', parameters: OBJ({ customer: STR('Customer name or mobile'), lines: LIST({ item: STR('Item name'), qty: NUM('Quantity'), unit: STR('Unit'), rate: NUM('Price per unit') }, ['item', 'qty']), advance: NUM('Advance received'), delivery_date: STR('YYYY-MM-DD'), method: STR('Cash or UPI') }, ['customer', 'lines']) },
     { name: 'draft_vendor_order', description: 'Prepare a pre-order to a vendor (goods come later). Saves nothing yet.', parameters: OBJ({ vendor: STR('Vendor name'), lines: LIST({ name: STR('Goods name'), qty: NUM('Quantity'), unit: STR('kg, g, litre, ml or pcs'), total: NUM('Total price') }, ['name', 'qty', 'unit']), advance: NUM('Advance paid'), method: STR('Cash or UPI') }, ['vendor', 'lines']) },
+    { name: 'draft_low_limit', description: 'Prepare the level under which a product is shown as almost finished. 0 removes the limit. Saves nothing yet.', parameters: OBJ({ item: STR('Product name'), limit: NUM('Number of pieces; 0 to remove') }, ['item', 'limit']) },
+    { name: 'draft_discount_bill', description: 'Prepare a discount on a bill that was already SAVED. Not for the bill being made now (use set_discount for that). Saves nothing yet.', parameters: OBJ({ bill_no: STR('Bill number or its last digits'), customer: STR('Customer name'), date: STR('YYYY-MM-DD'), last: BOOL('The latest bill'), amount: NUM('The whole discount the bill should have, in rupees'), percent: NUM('The whole discount in percent') }) },
+    { name: 'draft_cancel_bill', description: 'Prepare cancelling a bill: it stays in the list marked Cancelled, stock returns, paid money counts as refunded. Saves nothing yet.', parameters: OBJ({ bill_no: STR('Bill number or its last digits'), customer: STR('Customer name'), date: STR('YYYY-MM-DD'), last: BOOL('The latest bill') }) },
+    { name: 'draft_delete_bill', description: 'Prepare deleting a bill completely, as if it never existed. Cannot be undone. Saves nothing yet.', parameters: OBJ({ bill_no: STR('Bill number or its last digits'), customer: STR('Customer name'), date: STR('YYYY-MM-DD'), last: BOOL('The latest bill') }) },
+    { name: 'draft_delete_item', description: 'Prepare deleting a stock item (a raw material takes its packets and products with it). Cannot be undone. Saves nothing yet.', parameters: OBJ({ item: STR('Item name') }, ['item']) },
+    { name: 'draft_delete_person', description: 'Prepare deleting a customer or vendor. Cannot be undone. Saves nothing yet.', parameters: OBJ({ kind: KINDP, name: STR('Name or mobile') }, ['kind', 'name']) },
+    { name: 'draft_delete_expense', description: 'Prepare deleting one shop expense entry from the investor notebook. Cannot be undone. Saves nothing yet.', parameters: OBJ({ work: STR('What it was for'), head: STR('Expense head'), amount: NUM('Rupees'), last: BOOL('The latest entry') }) },
+    { name: 'draft_delete_purchase', description: 'Prepare deleting a stock purchase entry (the stock added by it is taken out). Cannot be undone. Saves nothing yet.', parameters: OBJ({ purchase_no: STR('Purchase number'), last: BOOL('The latest purchase') }) },
+    { name: 'draft_undo_packing', description: 'Prepare undoing the latest packing of a raw material (packets are removed, goods return). Cannot be undone. Saves nothing yet.', parameters: OBJ({ raw: STR('Raw material name') }, ['raw']) },
+    { name: 'draft_teach', description: 'Prepare a lesson line for the assistant itself, which it will follow in every later talk. Saves nothing yet.', parameters: OBJ({ note: STR('The line to remember, written as an instruction') }, ['note']) },
+    { name: 'draft_forget_teaching', description: 'Prepare removing one lesson line the assistant was taught. Saves nothing yet.', parameters: OBJ({ text: STR('Some words of that line') }, ['text']) },
     { name: 'confirm_save', description: 'Save the prepared entry. Call ONLY after you have read it out and the shopkeeper has then said yes.' },
     { name: 'cancel_draft', description: 'Throw away the prepared entry.' }
   ];
   const NAMES = new Set(TOOLS.map(t => t.name));
+  const ANY = ['confirm_save', 'cancel_draft'];
 
   const DB = () => root.DB;
   const fail = m => { throw new Error(m); };
@@ -96,15 +109,16 @@
       const k = D.nk(a.item), one = products.filter(x => D.nk(x.product).includes(k) || k.includes(D.nk(x.product)));
       return { ok: true, from: p[0], to: p[1], asked: a.item, products: one, note: one.length ? undefined : 'Nothing of this name was sold in the period' };
     }
+    const dr = D.dayReport(p[0], p[1]);
     const by = {};
     inv.forEach(i => { if (i.paid > 0) by[i.method] = D.r2((by[i.method] || 0) + i.paid); });
-    return { ok: true, from: p[0], to: p[1], bills: r.bills, sales: r.sales, profit: r.profit, discount: r.discount, paid_on_bills_by_method: by, products: products.slice(0, 40) };
+    return { ok: true, from: p[0], to: p[1], bills: r.bills, sales: r.sales, product_cost: dr.cost, extra_costs: dr.extra, profit: dr.profit, profit_before_extra_costs: r.profit, discount: r.discount, paid_on_bills_by_method: by, products: products.slice(0, 40) };
   }
 
   function moneyReport(a) {
     const D = DB(), p = period(a), r = D.report(p[0], p[1]);
     const inR = x => x.date >= p[0] && x.date <= p[1];
-    return { ok: true, from: p[0], to: p[1], money_received: r.cashIn, money_paid_for_business: r.cashOut, goods_purchased: r.purchases, sales: r.sales, gross_profit: r.profit,
+    return { ok: true, from: p[0], to: p[1], money_received: r.cashIn, money_paid_for_business: r.cashOut, goods_purchased: r.purchases, sales: r.sales, gross_profit_before_extra_costs: r.profit,
       shop_expenses: D.r2(D.sum(D.state.spends.filter(inR).map(x => x.amount))), investor_money_added: D.r2(D.sum(D.state.deposits.filter(inR).map(x => x.amount))) };
   }
 
@@ -117,7 +131,7 @@
       list = hit;
     }
     if (a.only_low) list = list.filter(i => i.low > 0 && i.stock <= i.low);
-    return { ok: true, count: list.length, stock_value_at_cost: D.totals().stockValue, items: list.slice(0, 60).map(i => ({ name: i.name, kind: i.kind, stock: D.qtyFmt(i.stock) + ' ' + i.unit, price: i.price || undefined, cost: D.r2(i.cost), low: i.low > 0 && i.stock <= i.low || undefined })) };
+    return { ok: true, count: list.length, stock_value_at_cost: D.totals().stockValue, items: list.slice(0, 60).map(i => ({ name: i.name, kind: i.kind, stock: D.qtyFmt(i.stock) + ' ' + i.unit, price: i.price || undefined, cost: D.r2(i.cost), low: i.low > 0 && i.stock <= i.low || undefined, finished: i.kind === 'product' && i.stock <= 0 || undefined, limit: i.low || undefined })) };
   }
 
   function peopleReport(a) {
@@ -153,6 +167,13 @@
     return { ok: true, from: p[0], to: p[1], number_of_customers: list.length, customers: list.slice(0, 60), bills_without_a_name: unnamed, their_total: D.r2(unnamedTotal) };
   }
 
+  function dailyReport(a) {
+    const D = DB(), p = period(a), r = D.dayReport(p[0], p[1]);
+    const fmt = x => ({ product: x.name, left: x.stock + ' ' + x.unit, limit: x.low || undefined });
+    return { ok: true, from: p[0], to: p[1], bills: r.bills, total_sales: r.sales, product_cost: r.cost, extra_costs: r.extra, profit: r.profit,
+      finished_products: r.out.map(fmt), almost_finished_products: r.almost.map(fmt), note: 'Almost-finished is shown only for products that have a limit set.' };
+  }
+
   function orderList() {
     const st = DB().state, pend = o => o.status === 'pending';
     return { ok: true,
@@ -167,7 +188,7 @@
       expense_heads: st.heads.map(h => ({ head: h.name, spent: D.r2(D.sum(st.spends.filter(x => x.headId === h.id).map(x => x.amount))) })) });
   }
 
-  const READ = { sales_report: salesReport, money_report: moneyReport, stock_report: stockReport, people_report: peopleReport, bill_list: billList, customers_bought: customersBought, order_list: orderList, fund_report: fundReport };
+  const READ = { sales_report: salesReport, money_report: moneyReport, stock_report: stockReport, people_report: peopleReport, bill_list: billList, customers_bought: customersBought, order_list: orderList, fund_report: fundReport, daily_report: dailyReport };
 
   /* ---------- preparing an entry ----------
      Each returns { title, rows: [[label, value]], commit() }.
@@ -227,8 +248,9 @@
       });
       const plan = D.packPlan(raw.id, entries);
       if (plan.short.length) fail('Not enough stock: ' + plan.short.map(s => s.name + ' need ' + s.need + ' have ' + s.have).join('; '));
-      return { title: 'প্যাকিং', rows: rows([['কাঁচামাল', raw.name + ' · ' + q(plan.rawNeed, raw.unit) + ' লাগবে']].concat(entries.map(e => [e.label + ' প্যাকেট', e.count + ' টা' + (e.price ? ' · দাম ' + money(e.price) : '')]))),
-        commit: () => { D.pack({ rawId: raw.id, entries }); return { raw: raw.name }; } };
+      const labour = Math.max(+a.labour || 0, 0), extra = Math.max(+a.extra_cost || 0, 0);
+      return { title: 'প্যাকিং', rows: rows([['কাঁচামাল', raw.name + ' · ' + q(plan.rawNeed, raw.unit) + ' লাগবে']].concat(entries.map(e => [e.label + ' প্যাকেট', e.count + ' টা' + (e.price ? ' · দাম ' + money(e.price) : '')])).concat([['লেবার খরচ', labour ? money(labour) : ''], ['অন্য খরচ', extra ? money(extra) : '']])),
+        commit: () => { D.pack({ rawId: raw.id, entries, labour, extra }); return { raw: raw.name }; } };
     },
     draft_person(a) {
       const D = DB(), kind = kindList(a.kind), name = D.clean(a.name), ph = a.mobile ? D.digits(a.mobile) : '';
@@ -270,6 +292,106 @@
     }
   };
 
+  /* ---- finding the one thing to change or delete. Never guesses between two. ---- */
+  const digitsOf = s => String(s || '').replace(/\D/g, '');
+  function pickBill(a) {
+    const D = DB();
+    let l = D.state.invoices.slice().sort((x, y) => x.ts - y.ts);
+    const n = digitsOf(a.bill_no);
+    if (n) l = l.filter(i => +digitsOf(i.no) === +n);
+    if (a.customer) { const k = D.nk(a.customer); l = l.filter(i => D.nk(i.customerName).includes(k)); }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(a.date || '')) l = l.filter(i => i.date === a.date);
+    if (!n && !a.customer && !a.date && !a.last) fail('Ask which bill: the bill number, or the customer name');
+    if (a.last && !n && !a.customer && !a.date) l = l.slice(-1);
+    if (!l.length) fail('No such bill found');
+    if (l.length > 1) fail('More than one bill matches. Ask which one: ' + l.slice(-8).map(i => i.no + ' ' + i.customerName + ' ' + i.date + ' ' + money(i.total)).join('; '));
+    return l[0];
+  }
+  const billRows = i => [['বিল নম্বর', i.no], ['কাস্টমার', i.customerName], ['তারিখ', i.date], ['জিনিস', i.lines.map(l => l.name + ' ' + q(l.qty, l.unit)).join(', ')], ['মোট', money(i.total)], ['অবস্থা', i.void ? 'আগেই বাতিল' : '']];
+  Object.assign(DRAFT, {
+    draft_low_limit(a) {
+      const D = DB(), it = findItem(a.item), n = Math.max(+a.limit || 0, 0);
+      return { title: 'প্রায়-শেষের সীমা', rows: rows([['প্রোডাক্ট', it.name], ['এখন স্টক', q(it.stock, it.rawId ? 'pcs' : it.unit)], ['আগের সীমা', it.low ? q(it.low, it.rawId ? 'pcs' : it.unit) : 'নেই'], ['নতুন সীমা', n ? q(n, it.rawId ? 'pcs' : it.unit) : 'সীমা তুলে দেওয়া হবে']]), commit: () => { D.setLow(it.id, n); return { name: it.name, limit: n }; } };
+    },
+    draft_discount_bill(a) {
+      const D = DB(), inv = pickBill(a);
+      if (inv.void) fail('This bill is cancelled');
+      const amt = +a.amount > 0 ? +a.amount : (+a.percent > 0 ? D.r2(inv.subtotal * +a.percent / 100) : 0);
+      if (!(amt > 0)) fail('Ask the discount: an amount or a percent');
+      const disc = D.r2(Math.min(amt, inv.subtotal)), total = D.r2(inv.subtotal - disc);
+      if (total < inv.paid - 0.005 && inv.customerId) fail('This bill is already paid ' + money(inv.paid) + ', more than the new total ' + money(total) + '. Cancel and make the bill again.');
+      return { title: 'বিলে ডিসকাউন্ট', rows: rows(billRows(inv).concat([['আগের ডিসকাউন্ট', inv.discount ? money(inv.discount) : ''], ['এখন ডিসকাউন্ট হবে', money(disc)], ['নতুন মোট', money(total)]])),
+        commit: () => { D.discountInvoice(inv.id, disc); return { bill: inv.no, new_total: total }; } };
+    },
+    draft_cancel_bill(a) {
+      const D = DB(), inv = pickBill(a);
+      if (inv.void) fail('This bill is already cancelled');
+      return { title: 'বিল বাতিল', rows: billRows(inv).concat([['কী হবে', 'বিল তালিকায় "বাতিল" লেখা থাকবে, স্টক ফিরবে' + (inv.paid > 0 ? ', ' + money(inv.paid) + ' ফেরত ধরা হবে' : '')]]), commit: () => { D.voidInvoice(inv.id); return { bill: inv.no }; } };
+    },
+    draft_delete_bill(a) {
+      const D = DB(), inv = pickBill(a);
+      return { title: 'বিল মুছে ফেলা', rows: billRows(inv).concat([['কী হবে', 'বিলটা পুরোপুরি মুছে যাবে, আর ফেরানো যাবে না। ' + (inv.void ? '' : 'স্টক ফিরবে, কাস্টমারের হিসাব ঠিক হবে।')]]), commit: () => { D.deleteInvoice(inv.id); return { bill: inv.no }; } };
+    },
+    draft_delete_item(a) {
+      const D = DB(), it = findItem(a.item), kids = it.kind === 'raw' ? live(D.state.items).filter(x => x.rawId === it.id) : [];
+      return { title: 'স্টক থেকে জিনিস মুছে ফেলা', rows: rows([['জিনিস', it.name], ['এখন স্টক', q(it.stock, it.unit)], ['সাথে যাবে', kids.map(x => x.name).join(', ')], ['কী হবে', 'স্টক লিস্ট থেকে সরে যাবে। পুরনো বিলের হিসাব ঠিক থাকবে।']]), commit: () => { D.removeItem(it.id); return { name: it.name }; } };
+    },
+    draft_delete_person(a) {
+      const D = DB(), kind = kindList(a.kind), x = match(live(D.state[kind]), a.name, kind === 'customers' ? 'customer' : 'vendor');
+      return { title: kind === 'customers' ? 'কাস্টমার মুছে ফেলা' : 'ভেন্ডর মুছে ফেলা', rows: rows([['নাম', x.name], ['মোবাইল', x.phone], ['হিসাব', money(x.balance)], ['কী হবে', 'তালিকা থেকে সরে যাবে']]), commit: () => { D.removePerson(kind, x.id); return { name: x.name }; } };
+    },
+    draft_delete_expense(a) {
+      const D = DB(), st = D.state;
+      let l = st.spends.slice().sort((x, y) => x.ts - y.ts);
+      if (a.work) { const k = D.nk(a.work); l = l.filter(x => D.nk(x.work).includes(k)); }
+      if (a.head) { const h = match(st.heads, a.head, 'expense head'); l = l.filter(x => x.headId === h.id); }
+      if (+a.amount > 0) l = l.filter(x => Math.abs(x.amount - +a.amount) < 0.005);
+      if (!a.work && !a.head && !(+a.amount > 0) && !a.last) fail('Ask which expense: what it was for, or the amount');
+      if (a.last && !a.work && !a.head && !(+a.amount > 0)) l = l.slice(-1);
+      if (!l.length) fail('No such expense entry');
+      const hn = x => (st.heads.find(h => h.id === x.headId) || {}).name;
+      if (l.length > 1) fail('More than one entry matches. Ask which one: ' + l.slice(-8).map(x => x.date + ' ' + hn(x) + ' ' + x.work + ' ' + money(x.amount)).join('; '));
+      const x = l[0];
+      return { title: 'খরচের এন্ট্রি মুছে ফেলা', rows: rows([['খাত', hn(x)], ['কাজ', x.work], ['কাকে', x.who], ['টাকা', money(x.amount)], ['তারিখ', x.date], ['কী হবে', 'এন্ট্রি মুছে যাবে, আর ফেরানো যাবে না']]), commit: () => { D.deleteSpend(x.id); return { amount: x.amount }; } };
+    },
+    draft_delete_purchase(a) {
+      const D = DB(), st = D.state;
+      let l = st.purchases.slice().sort((x, y) => x.ts - y.ts);
+      const n = digitsOf(a.purchase_no);
+      if (n) l = l.filter(p => +digitsOf(p.no) === +n);
+      else if (a.last) l = l.slice(-1);
+      else fail('Ask which purchase: the purchase number, or the latest');
+      if (!l.length) fail('No such purchase');
+      if (l.length > 1) fail('More than one purchase matches. Ask the number: ' + l.slice(-8).map(p => p.no + ' ' + p.date + ' ' + money(p.total)).join('; '));
+      const p = l[0];
+      return { title: 'মাল কেনার এন্ট্রি মুছে ফেলা', rows: rows([['নম্বর', p.no], ['তারিখ', p.date], ['কার থেকে', p.vendorName], ['জিনিস', p.lines.map(x => x.name + ' ' + q(x.qty, x.unit || 'pcs')).join(', ')], ['মোট', money(p.total)], ['কী হবে', 'এই কেনার মাল স্টক থেকে বাদ যাবে, আর ফেরানো যাবে না']]), commit: () => { D.deletePurchase(p.id); return { no: p.no }; } };
+    },
+    draft_undo_packing(a) {
+      const D = DB(), raw = match(D.rawItems(), a.raw, 'raw material');
+      const b = D.state.batches.filter(x => x.rawId === raw.id).sort((x, y) => y.ts - x.ts)[0];
+      if (!b) fail('No packing found for ' + raw.name);
+      return { title: 'শেষ প্যাকিং ফেরানো', rows: rows([['কাঁচামাল', raw.name], ['তারিখ', b.date], ['যে প্যাকেট হয়েছিল', b.entries.map(e => e.count + ' টা ' + e.name).join(', ')], ['কী হবে', 'ওই প্যাকেটগুলো স্টক থেকে যাবে, কাঁচামাল আর খালি প্যাকেট ফিরবে']]), commit: () => { D.undoBatch(b.id); return { raw: raw.name }; } };
+    },
+    draft_teach(a) {
+      const D = DB(), t = D.clean(a.note);
+      return { title: 'সহকারীকে নতুন শেখানো', rows: [['লাইন', t], ['কী হবে', 'এখন থেকে সব কথায় আমি এটা মানবো']], commit: () => ({ saved: D.addNote(t) }) };
+    },
+    draft_forget_teaching(a) {
+      const D = DB(), l = (D.state.settings.asstNotes || []), k = D.nk(a.text || '');
+      const hit = l.map((t, i) => ({ t, i })).filter(x => k && D.nk(x.t).includes(k));
+      if (!hit.length) fail('No taught line has these words. Taught lines: ' + (l.join(' | ') || 'none'));
+      if (hit.length > 1) fail('More than one line matches. Ask which: ' + hit.map(x => x.t).join(' | '));
+      return { title: 'শেখানো লাইন ভুলে যাওয়া', rows: [['লাইন', hit[0].t]], commit: () => { D.removeNote(hit[0].i); return { removed: hit[0].t }; } };
+    }
+  });
+
+  /* a customer or vendor, for sending a report */
+  function person(name) {
+    const D = DB();
+    const all = live(D.state.customers).map(x => Object.assign({ kind: 'customer' }, x)).concat(live(D.state.vendors).map(x => Object.assign({ kind: 'vendor' }, x)));
+    return match(all, name, 'person');
+  }
+
   function prepare(name, args) {
     const d = DRAFT[name](args || {});
     DB().dryRun(d.commit);
@@ -286,7 +408,7 @@
     return has(YES) && !has(NO);
   }
 
-  const Asst = { TOOLS, has: n => NAMES.has(n), reads: n => n in READ, drafts: n => n in DRAFT, look, prepare, saidYes };
+  const Asst = { TOOLS, has: n => NAMES.has(n), reads: n => n in READ, drafts: n => n in DRAFT, look, prepare, saidYes, person };
   if (typeof module !== 'undefined' && module.exports) module.exports = Asst;
   else root.Asst = Asst;
 })(typeof window !== 'undefined' ? window : globalThis);
