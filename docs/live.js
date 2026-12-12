@@ -53,9 +53,29 @@
     if (s.closed) return s.mic.getTracks().forEach(t => t.stop());
     s.src = s.ac.createMediaStreamSource(s.mic);
     s.node = s.ac.createScriptProcessor(2048, 1, 1);
+    /* near-voice gate: the owner's voice, close to the mic, is much louder than the shop around him.
+       Quiet sounds (far voices, music, traffic) are replaced by silence before they reach Gemini. */
+    const g = { floor: 0.004, voice: 0, open: 0, pre: [] };
     s.node.onaudioprocess = e => {
       e.outputBuffer.getChannelData(0).fill(0);
-      if (s.ready) send(s, { realtimeInput: { audio: { data: b64(to16k(e.inputBuffer.getChannelData(0), s.ac.sampleRate)), mimeType: 'audio/pcm;rate=16000' } } });
+      if (!s.ready) return;
+      const raw = e.inputBuffer.getChannelData(0);
+      let sum = 0;
+      for (let i = 0; i < raw.length; i++) sum += raw[i] * raw[i];
+      const rms = Math.sqrt(sum / raw.length);
+      if (rms < g.floor * 1.6) g.floor = Math.max(0.003, g.floor * 0.95 + rms * 0.05); else g.floor = Math.min(0.05, g.floor * 1.002);
+      const limit = Math.max(0.014, g.floor * 3, g.voice * 0.3);
+      const loud = rms > limit;
+      if (loud) { g.open = 10; g.voice = g.voice ? g.voice * 0.9 + rms * 0.1 : rms; } // learns how loud he talks
+      const pcm = to16k(raw, s.ac.sampleRate), quiet = new Int16Array(pcm.length), sendIt = p => send(s, { realtimeInput: { audio: { data: b64(p), mimeType: 'audio/pcm;rate=16000' } } });
+      if (g.open > 0) {
+        if (!loud) g.open--;
+        g.pre.forEach(sendIt); g.pre = [];   // the quiet start of a word, kept for a moment
+        sendIt(pcm);
+      } else {
+        g.pre.push(pcm); if (g.pre.length > 3) g.pre.shift();
+        sendIt(quiet);
+      }
     };
     s.src.connect(s.node);
     s.node.connect(s.ac.destination);

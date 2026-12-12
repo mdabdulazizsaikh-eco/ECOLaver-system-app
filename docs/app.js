@@ -66,7 +66,9 @@
 
   /* ---------- small helpers ---------- */
   let toastT;
+  let lastWarn = { msg: '', at: 0 };
   function toast(msg, err) {
+    if (err) lastWarn = { msg, at: Date.now() };
     const t = $('#toast');
     t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
     clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, err ? 3400 : 2200);
@@ -839,6 +841,9 @@
       '4) After each item just ask "আর কী?". 5) When finished, call bill_summary, read out each item and the total, and ask "ক্যাশ না ইউপিআই?". 6) Call choose_payment. For cash say "ক্যাশ কালেক্ট করুন"; for upi say "অনুগ্রহ করে পেমেন্ট করুন". ' +
       '7) Wait until the shopkeeper says the money is received, then call payment_received and say the thank_you sentence returned by it. The shopkeeper may skip name or number, or say everything in one sentence.\n' +
       'For a report PDF or statement, call report_pdf. You cannot choose the receiver; the shopkeeper does that on the share screen.\n' +
+      'WHEN YOU CANNOT UNDERSTAND OR A STEP FAILS: sound casual and kind, like a friend. Never say "I did not understand" robotically and never use formal words like "অনুগ্রহ করে" here. If you could not hear well, say something like "ওহ, পাশে অন্য একটা আওয়াজ এসে গেল, শুনতে পারিনি, আরেকবার বলবে?". ' +
+      'If a bill is stuck, say the exact reason in one short sentence, for example "নামটা এখনো লেখা হয়নি বলে বিলটা আটকে আছে, নামটা আরেকবার বলো" or "মোবাইল নম্বরটা ঠিকমতো ধরা যায়নি, নম্বরটা আরেকবার বলো". Ask only for the missing thing.\n' +
+      'NOISE: only the person speaking closest to the phone is your shopkeeper. Ignore every other voice, TV, music and shop noise completely; do not answer them and do not mention them unless you could not hear the shopkeeper.\n' +
       'MOBILE NUMBER: people say it in parts with pauses. Never hurry, never say it is incomplete while they are still saying it. After each part say only "হুম" and wait. In a bill, send each part to phone_digits at once; elsewhere keep the parts yourself until there are 10 digits.\n' +
       'WHO BOUGHT: for which customers bought something, call customers_bought. Say only the names in its result, each exactly once, and never add a name from memory or from another list. people_report is only about money owed.\n' +
       'After payment_received, say the thank you sentence with real excitement and joy.\n' +
@@ -868,7 +873,10 @@
     const before = D.state.invoices.length;
     closeSheet();
     await ACT.billSave();
-    if (D.state.invoices.length === before) return { ok: false, error: 'Bill is not saved. The shopkeeper must check the screen.' };
+    if (D.state.invoices.length === before) {
+      const why = Date.now() - lastWarn.at < 4000 ? lastWarn.msg : '';
+      return { ok: false, bill_saved: false, reason_on_screen: why || 'unknown', error: 'The bill is NOT saved' + (why ? ' because: ' + why : '') + '. Tell the shopkeeper in one casual sentence what is stopping it (for example the name or mobile number is missing or wrong) and ask for just that thing again.' };
+    }
     const inv = D.state.invoices[D.state.invoices.length - 1];
     L.paying = false;
     await sleep(1500); // let the payment tune finish before speaking
