@@ -193,9 +193,9 @@
   }
 
   /* mics and speakers of this computer (asks for the mic once, so that the names show) */
-  async function devices() {
+  async function devices(ask) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) throw new Error('This browser cannot list devices');
-    try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch (e) { }
+    if (ask !== false) try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); } catch (e) { }
     const l = await navigator.mediaDevices.enumerateDevices(), pick = k => l.filter(d => d.kind === k).map(d => ({ id: d.deviceId, label: d.label }));
     return { mics: pick('audioinput'), spk: pick('audiooutput') };
   }
