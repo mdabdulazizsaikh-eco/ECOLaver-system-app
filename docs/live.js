@@ -53,10 +53,16 @@
     } catch (e) { return fail(s, 'Allow the microphone for this app'); }
     if (s.closed) return s.mic.getTracks().forEach(t => t.stop());
     s.src = s.ac.createMediaStreamSource(s.mic);
+    /* engine rumble, wind and traffic hum sit below speech: cut them before anything else */
+    s.hp = s.ac.createBiquadFilter(); s.hp.type = 'highpass'; s.hp.frequency.value = 200; s.hp.Q.value = 0.7;
+    /* output: volume boost, with a limiter so it never crackles */
+    s.out = s.ac.createGain(); s.out.gain.value = Math.min(Math.max(+o.volume || 1, 0.5), 3);
+    s.comp = s.ac.createDynamicsCompressor(); s.comp.threshold.value = -14; s.comp.knee.value = 12; s.comp.ratio.value = 8; s.comp.attack.value = 0.003; s.comp.release.value = 0.2;
+    s.out.connect(s.comp); s.comp.connect(s.ac.destination);
     s.node = s.ac.createScriptProcessor(2048, 1, 1);
     /* near-voice gate: the owner's voice, close to the mic, is much louder than the shop around him.
        Quiet sounds (far voices, music, traffic) are replaced by silence before they reach Gemini. */
-    const g = { floor: 0.004, voice: 0, open: 0, pre: [] };
+    const g = { floor: 0.004, voice: 0, open: 0, pre: [], run: 0 };
     s.node.onaudioprocess = e => {
       e.outputBuffer.getChannelData(0).fill(0);
       if (!s.ready) return;
@@ -65,8 +71,11 @@
       for (let i = 0; i < raw.length; i++) sum += raw[i] * raw[i];
       const rms = Math.sqrt(sum / raw.length);
       if (rms < g.floor * 1.6) g.floor = Math.max(0.003, g.floor * 0.95 + rms * 0.05); else g.floor = Math.min(0.05, g.floor * 1.002);
-      const limit = Math.max(0.014, g.floor * 3, g.voice * 0.3);
-      const loud = rms > limit;
+      let limit = Math.max(0.014, g.floor * 3, g.voice * 0.3);
+      /* with the echo filter off (Bluetooth mode) our own speaker would leak in: while it plays, only a clearly louder, closer voice counts */
+      if (o.btMode && s.at > s.ac.currentTime) limit = Math.max(limit, g.voice * 0.55, 0.035);
+      g.run = rms > limit ? g.run + 1 : 0;
+      const loud = rms > limit && (g.open > 0 || g.run >= 2); // a short bang or horn is not a voice
       if (loud) { g.open = 10; g.voice = g.voice ? g.voice * 0.9 + rms * 0.1 : rms; } // learns how loud he talks
       const pcm = to16k(raw, s.ac.sampleRate), quiet = new Int16Array(pcm.length), sendIt = p => send(s, { realtimeInput: { audio: { data: b64(p), mimeType: 'audio/pcm;rate=16000' } } });
       if (g.open > 0) {
@@ -78,7 +87,8 @@
         sendIt(quiet);
       }
     };
-    s.src.connect(s.node);
+    s.src.connect(s.hp);
+    s.hp.connect(s.node);
     s.node.connect(s.ac.destination);
     s.voice = await voiceId(o.voice, o.key);
     if (s.closed) return;
@@ -101,7 +111,9 @@
         tools: [{ functionDeclarations: s.o.tools }],
         inputAudioTranscription: {},
         outputAudioTranscription: {},
-        sessionResumption: s.handle ? { handle: s.handle } : {}
+        sessionResumption: s.handle ? { handle: s.handle } : {},
+        /* Gemini's own speech detection: less eager to treat outside noise as a voice (dropped automatically if this model refuses it) */
+        ...(s.noVad ? {} : { realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', prefixPaddingMs: 200, silenceDurationMs: 800 } } })
       }
     });
     ws.onmessage = ev => {
@@ -128,6 +140,7 @@
     ws.onclose = ev => {
       if (s.ws !== ws || s.closed) return;
       s.ready = false;
+      if (!setupDone && !s.noVad) { s.noVad = true; connect(s); return; } // maybe the noise setting was refused: try once without it
       if (!setupDone && s.model < s.models.length - 1) { s.model++; s.handle = ''; connect(s); return; }
       if (setupDone && s.retries < 3) { s.retries++; connect(s); return; }
       fail(s, 'Gemini Live (' + s.models[s.model] + ', voice ' + s.o.voice + ') closed: ' + (ev.reason || ('code ' + ev.code)));
@@ -154,10 +167,12 @@
     }
     const node = s.ac.createBufferSource();
     node.buffer = buf;
-    node.connect(s.ac.destination);
-    s.at = Math.max(s.at, s.ac.currentTime + 0.05);
+    node.connect(s.out);
+    const rate = Math.min(Math.max(+s.o.speed || 1, 0.8), 1.5);
+    node.playbackRate.value = rate;
+    s.at = Math.max(s.at, s.ac.currentTime + (s.o.btMode ? 0.2 : 0.05)); // Bluetooth needs a little more buffer to avoid stutter
     node.start(s.at);
-    s.at += buf.duration;
+    s.at += buf.duration / rate;
     s.playing.push(node);
     node.onended = () => { s.playing = s.playing.filter(x => x !== node); };
   }
@@ -181,7 +196,7 @@
     cur = null;
     s.closed = true; s.ready = false;
     hush(s);
-    try { if (s.node) { s.node.onaudioprocess = null; s.node.disconnect(); } if (s.src) s.src.disconnect(); } catch (e) { }
+    try { if (s.node) { s.node.onaudioprocess = null; s.node.disconnect(); } if (s.src) s.src.disconnect(); if (s.hp) s.hp.disconnect(); if (s.out) s.out.disconnect(); if (s.comp) s.comp.disconnect(); } catch (e) { }
     if (s.mic) s.mic.getTracks().forEach(t => t.stop());
     if (s.ws) try { s.ws.close(); } catch (e) { }
     try { s.ac.close(); } catch (e) { }
