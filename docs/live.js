@@ -49,7 +49,7 @@
     s.ac.resume();
     if (o.spkId && s.ac.setSinkId) { try { s.ac.setSinkId(o.spkId).catch(() => { }); } catch (e) { } } // chosen speaker (Chrome)
     try {
-      s.mic = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ echoCancellation: !o.btMode, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, o.micId ? { deviceId: { ideal: o.micId } } : {}) });
+      s.mic = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ echoCancellation: !o.echoOff, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, o.micId ? { deviceId: { ideal: o.micId } } : {}) });
     } catch (e) { return fail(s, 'Allow the microphone for this app'); }
     if (s.closed) return s.mic.getTracks().forEach(t => t.stop());
     s.src = s.ac.createMediaStreamSource(s.mic);
@@ -73,12 +73,16 @@
       if (rms < g.floor * 1.6) g.floor = Math.max(0.003, g.floor * 0.95 + rms * 0.05); else g.floor = Math.min(0.05, g.floor * 1.002);
       let limit = Math.max(0.014, g.floor * 3, g.voice * 0.3);
       /* with the echo filter off (Bluetooth mode) our own speaker would leak in: while it plays, only a clearly louder, closer voice counts */
-      if (o.btMode && s.at > s.ac.currentTime) limit = Math.max(limit, g.voice * 0.55, 0.035);
+      if (o.echoOff && s.at > s.ac.currentTime) limit = Math.max(limit, g.voice * 0.55, 0.035);
       g.run = rms > limit ? g.run + 1 : 0;
       const loud = rms > limit && (g.open > 0 || g.run >= 2); // a short bang or horn is not a voice
+      s.gateOpen = g.open > 0 || loud;
       if (loud) { g.open = 10; g.voice = g.voice ? g.voice * 0.9 + rms * 0.1 : rms; } // learns how loud he talks
+      /* With the echo filter off: while the assistant talks (and a moment after), the mic hears nothing, so it cannot interrupt itself */
+      const deaf = o.echoOff && !o.interrupt && s.at + 0.5 > s.ac.currentTime;
+      if (deaf) { g.open = 0; g.pre = []; g.run = 0; }
       const pcm = to16k(raw, s.ac.sampleRate), quiet = new Int16Array(pcm.length), sendIt = p => send(s, { realtimeInput: { audio: { data: b64(p), mimeType: 'audio/pcm;rate=16000' } } });
-      if (g.open > 0) {
+      if (g.open > 0 && !deaf) {
         if (!loud) g.open--;
         g.pre.forEach(sendIt); g.pre = [];   // the quiet start of a word, kept for a moment
         sendIt(pcm);
@@ -127,11 +131,11 @@
         return;
       }
       if (m.sessionResumptionUpdate && m.sessionResumptionUpdate.newHandle) s.handle = m.sessionResumptionUpdate.newHandle;
-      if (m.goAway) { s.retries++; ws.close(); connect(s); return; }
+      if (m.goAway) { note(s, 'goAway: Gemini asked to reconnect'); s.retries++; ws.close(); connect(s); return; }
       if (m.toolCall) runTools(s, m.toolCall.functionCalls || []);
       const c = m.serverContent;
       if (!c) return;
-      if (c.interrupted) { hush(s); s.o.onInterrupt && s.o.onInterrupt(); }
+      if (c.interrupted) { note(s, 'interrupted (voice heard' + (s.gateOpen ? ' through the gate' : '') + ')'); hush(s); s.o.onInterrupt && s.o.onInterrupt(); }
       if (c.inputTranscription && c.inputTranscription.text) s.o.onText('you', c.inputTranscription.text);
       if (c.outputTranscription && c.outputTranscription.text) s.o.onText('ai', c.outputTranscription.text);
       ((c.modelTurn || {}).parts || []).forEach(p => { if (p.inlineData && p.inlineData.data) play(s, p.inlineData.data); });
@@ -140,6 +144,7 @@
     ws.onclose = ev => {
       if (s.ws !== ws || s.closed) return;
       s.ready = false;
+      note(s, 'connection closed: code ' + ev0(ev) + (setupDone ? '' : ' (before ready)'));
       if (!setupDone && !s.noVad) { s.noVad = true; connect(s); return; } // maybe the noise setting was refused: try once without it
       if (!setupDone && s.model < s.models.length - 1) { s.model++; s.handle = ''; connect(s); return; }
       if (setupDone && s.retries < 3) { s.retries++; connect(s); return; }
@@ -147,10 +152,13 @@
     };
   }
 
+  const note = (s, t) => { try { s.o.onEvent && s.o.onEvent(t); } catch (e) { } };
+  const ev0 = e => (e && (e.code + (e.reason ? ' ' + e.reason : ''))) || '?';
   async function runTools(s, calls) {
     for (const f of calls) {
       let out;
       try { out = await s.o.onTool(f.name, f.args || {}); } catch (e) { out = { ok: false, error: e.message || String(e) }; }
+      note(s, 'tool ' + f.name + (out && out.ok === false ? ' FAILED: ' + String(out.error || '').slice(0, 70) : ' ok'));
       if (s.closed) return;
       send(s, { toolResponse: { functionResponses: [{ id: f.id, name: f.name, response: { result: out } }] } });
     }

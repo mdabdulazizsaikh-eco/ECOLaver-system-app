@@ -812,7 +812,7 @@
   }
 
   /* ---------- the voice assistant (Gemini Live: mic always open, runs the whole app) ---------- */
-  const L = { phone: '', paying: false, you: '', ai: '', idle: null, turnEnded: true, draft: null };
+  const L = { log: [], phone: '', paying: false, you: '', ai: '', idle: null, turnEnded: true, draft: null };
   const BSTR = d => ({ type: 'STRING', description: d });
   const BNUM = d => ({ type: 'NUMBER', description: d });
   const LTOOLS = [
@@ -955,7 +955,7 @@
     liveTouch();
     if (name !== 'draft_teach' && name !== 'draft_forget_teaching') {
       const e = englishOnly(a || {});
-      if (!e) return { ok: false, error: 'Write every name, product and text in English letters (transliterate Bengali or Hindi words, for example রহিম = Rahim, মধু = Honey) and numbers in English digits, then call this tool again.' };
+      if (!e) return { ok: false, error: 'Write every name, product and text in English letters (transliterate Bengali or Hindi words, for example রহিম = Rahim, মধু = Honey) and numbers in English digits, then call this tool again. Do this silently: do not tell the shopkeeper about this problem and do not stop talking.' };
       a = e;
     }
     if (name === 'stock_pdf') {
@@ -1087,7 +1087,7 @@
     micFace(true);
     liveTouch();
     window.Live.start({
-      key: D.state.settings.geminiKey.trim(), voice: gvoice(), btMode: !!D.state.settings.btMode, volume: +D.state.settings.asstVol || 1, speed: +D.state.settings.asstSpd || 1, micId: D.state.settings.micId || '', spkId: D.state.settings.spkId || '', system: liveSystem, tools: LTOOLS.concat(window.Asst.TOOLS),
+      key: D.state.settings.geminiKey.trim(), voice: gvoice(), btMode: !!D.state.settings.btMode, echoOff: !!D.state.settings.echoOff, interrupt: !!D.state.settings.allowInt, onEvent: t => { L.log.push(new Date().toLocaleTimeString('en-IN') + '  ' + t); if (L.log.length > 40) L.log.shift(); }, volume: +D.state.settings.asstVol || 1, speed: +D.state.settings.asstSpd || 1, micId: D.state.settings.micId || '', spkId: D.state.settings.spkId || '', system: liveSystem, tools: LTOOLS.concat(window.Asst.TOOLS),
       onReady: (again, model) => { gui('🎤 মাইক চালু, বলো · ' + gvoice() + ' · ' + model); if (!again) window.Live.say('শুধু "বলুন" বলে অপেক্ষা করো।'); },
       onTool: liveTool, onText: liveText, onTurnEnd: () => { L.turnEnded = true; },
       onInterrupt: () => { if (L.draft) L.draft.readOut = true; },
@@ -1895,7 +1895,9 @@
       '<button class="btn block" data-act="devFind">Find mics and speakers (asks mic permission)</button>' +
       (S.devs ? '<p class="mut" style="font-size:13px;margin-top:8px">Found: ' + S.devs.mics.length + ' mic(s), ' + S.devs.spk.length + ' speaker(s).' + (S.devs.spk.filter(d => d.id !== 'default').length ? '' : ' The phone gives no speaker list, so the app cannot pick the speaker. Sound goes to whatever Bluetooth device the phone is using. To hear it on the Bluetooth speaker: choose the phone\'s own microphone above (not "Bluetooth headset") and disconnect other Bluetooth devices like the headset.') + (S.devs.mics.some(d => d.label) ? '' : ' Names show after you press the button above and allow the microphone.') + '</p>' : '') +
       '<div class="field" style="margin-top:10px"><label>Microphone</label><select id="d-mic">' + devOpts((S.devs || {}).mics, s.micId) + '</select></div><div class="field"><label>Speaker</label><select id="d-spk">' + devOpts((S.devs || {}).spk, s.spkId) + '</select></div><div class="two"><div class="field"><label>Voice volume</label><select id="d-vol">' + [[1, 'Normal'], [1.7, 'Loud'], [2.5, 'Very loud']].map(a => '<option value="' + a[0] + '"' + ((+s.asstVol || 1) === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></div><div class="field"><label>Voice speed</label><select id="d-spd">' + [[1, 'Normal'], [1.15, 'A bit faster'], [1.3, 'Faster']].map(a => '<option value="' + a[0] + '"' + ((+s.asstSpd || 1) === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></div></div>' +
-      '<div class="field" style="margin-top:6px"><label><input type="checkbox" id="d-bt"' + (s.btMode ? ' checked' : '') + ' style="width:auto;height:auto"> Bluetooth speaker mode (phone mic, sound on the Bluetooth speaker)</label><div class="hint">Turns off the phone\'s echo filter, which can push the voice back to the phone speaker. Keep the speaker a little away from the phone. Use the phone\'s own mic above.</div></div><button class="btn primary block" data-act="devSave">Save</button>' + (window.AudioContext && window.AudioContext.prototype.setSinkId ? '' : '<div class="note" style="margin-top:8px">This browser cannot choose the speaker. On a phone, pick the Bluetooth speaker in the phone itself; the mic can still be chosen here.</div>') + '<p class="mut" style="font-size:13px;margin-top:8px">Pick only one to change it: the other stays Default. The data of each device stays inside that device. A laptop and a phone do not share bills by themselves.</p></div>' +
+      '<div class="field" style="margin-top:6px"><label><input type="checkbox" id="d-int"' + (s.allowInt ? ' checked' : '') + ' style="width:auto;height:auto"> Allow interrupting while it talks (only when the echo filter is off; may cause it to cut itself off)</label></div>' +
+      '<div class="field" style="margin-top:6px"><label><input type="checkbox" id="d-bt"' + (s.btMode ? ' checked' : '') + ' style="width:auto;height:auto"> Bluetooth speaker mode (smoother sound)</label><div class="hint">Gives the Bluetooth speaker a little more buffer so the voice does not stutter. The echo filter stays ON.</div></div><div class="field"><label><input type="checkbox" id="d-echo"' + (s.echoOff ? ' checked' : '') + ' style="width:auto;height:auto"> Echo filter OFF</label><div class="hint">Leave this unticked. Tick it only if, with the Bluetooth speaker, the voice still comes out of the phone speaker. Then the assistant cannot be interrupted while it talks.</div></div><button class="btn primary block" data-act="devSave">Save</button>' + (window.AudioContext && window.AudioContext.prototype.setSinkId ? '' : '<div class="note" style="margin-top:8px">This browser cannot choose the speaker. On a phone, pick the Bluetooth speaker in the phone itself; the mic can still be chosen here.</div>') + '<p class="mut" style="font-size:13px;margin-top:8px">Pick only one to change it: the other stays Default. The data of each device stays inside that device. A laptop and a phone do not share bills by themselves.</p></div>' +
+      '<div class="card"><h3>সহকারীর লগ <small>কী ঘটল</small></h3><p class="mut" style="font-size:13px;margin-bottom:8px">সহকারী আটকে গেলে এখানে দেখো কেন। লেখাগুলো আমাকে পাঠিও।</p><pre style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;background:#f4f7f5;padding:8px;border-radius:8px">' + esc(L.log.slice(-30).join('\n') || 'কিছু নেই') + '</pre><button class="btn block" data-act="logClear">লগ মুছো</button></div>' +
       '<div class="card"><h3>App lock (PIN)</h3><p class="mut" style="margin-bottom:12px;font-size:14px">' + (window.Lock.isOn() ? 'PIN চালু আছে। অ্যাপ খুললে, বা এক মিনিটের বেশি বাইরে থাকলে PIN চাইবে।' : '৪ সংখ্যার PIN বসালে অন্য কেউ অ্যাপ খুলতে পারবে না।') + '</p>' +
       (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">এখনই লক</button><button class="btn" data-act="lockChange">PIN বদলাও</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">লক বন্ধ করো</button>' : '<button class="btn primary block" data-act="lockSet">PIN বসাও</button>') + '</div>' +
       '<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
@@ -2308,10 +2310,11 @@
     fltRep(el) { S.flt.rep = el.dataset.v; draw(true); },
     logoPick() { $('#logoFile').click(); },
     logoDel() { D.saveSettings({ logo: '' }); draw(true); },
+    logClear() { L.log.length = 0; draw(true); },
     noteAdd() { try { D.addNote($('#t-note').value); toast('শিখে নিলাম ✔'); draw(true); } catch (e) { toast(e.message, 1); } },
     noteDel(el) { D.removeNote(el.dataset.i); draw(true); },
     async devFind() { try { S.devs = await window.Live.devices(); draw(true); toast('Found ' + S.devs.mics.length + ' mics, ' + S.devs.spk.length + ' speakers'); } catch (e) { toast(e.message, 1); } },
-    devSave() { D.saveSettings({ micId: $('#d-mic').value, spkId: $('#d-spk').value, btMode: $('#d-bt').checked, asstVol: +$('#d-vol').value || 1, asstSpd: +$('#d-spd').value || 1 }); toast('Saved'); },
+    devSave() { D.saveSettings({ micId: $('#d-mic').value, spkId: $('#d-spk').value, btMode: $('#d-bt').checked, allowInt: $('#d-int').checked, echoOff: $('#d-echo').checked, asstVol: +$('#d-vol').value || 1, asstSpd: +$('#d-spd').value || 1 }); toast('Saved'); },
     setSave() {
       const v = s => $(s).value.trim();
       D.saveSettings({ name: v('#s-name') || 'My Business', tagline: v('#s-tag'), address: v('#s-addr'), phone: v('#s-phone'), email: v('#s-email'), upi: v('#s-upi'), invoicePrefix: v('#s-prefix') || 'INV-', footer: v('#s-foot'), memberPct: Math.min(Math.max(num(v('#s-mpct')), 0), 100), cardFee: Math.max(num(v('#s-cfee')), 0) });
