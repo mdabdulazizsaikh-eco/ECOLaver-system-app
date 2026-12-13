@@ -1,9 +1,10 @@
-/* All female Assistant voices: the 14 basic ones always, plus the library ones fetched with the shop's key. */
+/* All Assistant voices, female and male: the 30 basic ones always, plus the library ones fetched with the shop's key. */
 (function (root) {
   'use strict';
   const URL0 = 'https://generativelanguage.googleapis.com/v1beta/voices';
-  const BASIC = ['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr']
-    .map(n => ({ id: n, name: n, lang: '', info: 'basic', basic: true }));
+  const BASIC = ['Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome', 'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat', 'Vindemiatrix', 'Zephyr',
+    'Puck', 'Charon', 'Fenrir', 'Orus', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Algenib', 'Rasalgethi', 'Alnilam', 'Schedar', 'Achird', 'Zubenelgenubi', 'Sadachbia', 'Sadaltager']
+    .map((n, i) => ({ id: n, name: n, lang: '', info: i < 14 ? 'basic · female' : 'basic · male', basic: true }));
 
   function tidy(v) {
     const m = v.prompted || v;
@@ -16,7 +17,7 @@
     const out = [];
     let token = '';
     for (let page = 0; page < 6; page++) {
-      const r = await fetch(URL0 + '?type=prebuilt&gender=female&page_size=1000' + (token ? '&page_token=' + encodeURIComponent(token) : ''), { headers: { 'x-goog-api-key': key } });
+      const r = await fetch(URL0 + '?type=prebuilt&page_size=1000' + (token ? '&page_token=' + encodeURIComponent(token) : ''), { headers: { 'x-goog-api-key': key } });
       if (!r.ok) throw new Error('Voice service ' + r.status);
       const j = await r.json();
       (j.voices || []).forEach(v => { if (v.id && !BASIC.some(b => b.id === v.id)) out.push(tidy(v)); });

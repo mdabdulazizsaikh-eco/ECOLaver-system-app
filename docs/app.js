@@ -574,7 +574,7 @@
     preparing = false;
     say(done === lines.length ? '✔ সব ' + bnum(done) + 'টা কথা তৈরি' : bnum(done) + ' / ' + bnum(lines.length) + ' তৈরি। বাকিটা পরে আবার চাপো (Voice service-র আজকের সীমা শেষ হতে পারে)।');
   }
-  /* ----- picking a female voice ----- */
+  /* ----- picking a voice (all voices) ----- */
   const VP = { list: [], group: 'all', q: '', loading: false };
   function vpRows() {
     const l = window.Voices.filter(VP.list, VP.group, VP.q);
