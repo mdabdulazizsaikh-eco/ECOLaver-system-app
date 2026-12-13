@@ -2,8 +2,10 @@
    it does not encrypt the data. The PIN is kept only as a scrambled hash, never in a backup. */
 (function (root) {
   'use strict';
-  const KEY = 'ecolaver_lock', AWAY = 60000;
+  const AWAY = 60000;
   const LS = root.localStorage;
+  /* one lock for the whole app and a second, separate one for Partners & Profit */
+  function make(KEY, main) {
   let el = null, entry = '', step = null, leftAt = 0;
 
   const read = () => { try { return JSON.parse(LS.getItem(KEY)) || null; } catch (e) { return null; } };
@@ -40,7 +42,7 @@
     const b = e.target.closest('[data-k]');
     if (!b || !step || step.busy) return;
     const k = b.dataset.k, s = step;
-    if (k === 'cancel') return close();
+    if (k === 'cancel') { const c = s.onCancel; close(); if (c) c(); return; }
     if (k === 'done') return s.done();
     if (k === 'forgot') return recover();
     if (k === '⌫') { entry = entry.slice(0, -1); return dots(); }
@@ -82,10 +84,10 @@
   function recover() {
     show({ title: 'রিকভারি কোড', note: 'PIN বসানোর সময় যে ৮ সংখ্যার কোড লিখে রেখেছিলে', len: 8, done: async c => { if (await check(c, 'rhash')) newPin(false); } });
   }
-  function newPin(canCancel) {
-    show({ title: 'নতুন PIN', note: '৪ সংখ্যা দাও', len: 4, cancel: canCancel, done: async first => {
-      show({ title: 'আবার দাও', note: 'একই PIN আর একবার', len: 4, cancel: canCancel, done: async again => {
-        if (again !== first) { newPin(canCancel); return msg('দুটো মেলেনি, আবার দাও'); }
+  function newPin(canCancel, onCancel) {
+    show({ title: 'নতুন PIN', note: '৪ সংখ্যা দাও', len: 4, cancel: canCancel, onCancel, done: async first => {
+      show({ title: 'আবার দাও', note: 'একই PIN আর একবার', len: 4, cancel: canCancel, onCancel, done: async again => {
+        if (again !== first) { newPin(canCancel, onCancel); return msg('দুটো মেলেনি, আবার দাও'); }
         const salt = hex(rand(16)), code = Array.from(rand(8), b => b % 10).join('');
         const v = { salt, hash: await scramble(first, salt), rhash: await scramble(code, salt), fails: 0, until: 0 };
         show({ title: 'রিকভারি কোড', note: 'PIN ভুলে গেলে এটা লাগবে। কাগজে লিখে রাখো, আর দেখানো হবে না।', code, done: () => {
@@ -99,21 +101,35 @@
     show({ title: 'এখনকার PIN', note: '', len: 4, cancel: true, done: async c => { if (await check(c, 'hash')) then(); } });
   }
 
+  /* asks the PIN once; true if right, false if cancelled. When no PIN is set yet it asks to make one first. */
+  function ask(title, note) {
+    return new Promise(res => {
+      const go = () => show({ title: title || 'PIN দাও', note: note || '', len: 4, cancel: true, onCancel: () => res(false), done: async c => { if (await check(c, 'hash')) { close(); res(true); } } });
+      if (!isOn()) {
+        const prev = Lock.onChange; Lock.onChange = () => { Lock.onChange = prev; if (prev) prev(); res(true); };
+        newPin(true, () => res(false));
+      } else go();
+    });
+  }
+
   const Lock = {
-    isOn, lockNow,
+    isOn, lockNow, ask,
     locked: () => !!el,
     setup: () => { if (!isOn()) newPin(true); },
     change: () => askOld(() => newPin(true)),
     disable: () => askOld(() => { LS.removeItem(KEY); close(); if (Lock.onChange) Lock.onChange(); }),
     onChange: null
   };
-  root.Lock = Lock;
-
-  document.addEventListener('visibilitychange', () => {
-    if (!isOn() || el) return;
-    if (document.hidden) leftAt = Date.now();
-    else if (leftAt && Date.now() - leftAt > AWAY) lockNow();
-  });
-
-  if (isOn()) lockNow(); // every time the app starts
+  if (main) {
+    document.addEventListener('visibilitychange', () => {
+      if (!isOn() || el) return;
+      if (document.hidden) leftAt = Date.now();
+      else if (leftAt && Date.now() - leftAt > AWAY) lockNow();
+    });
+    if (isOn()) lockNow(); // every time the app starts
+  }
+  return Lock;
+  }
+  root.Lock = make('ecolaver_lock', true);
+  root.PLock = make('ecolaver_plock', false);
 })(window);

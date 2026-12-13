@@ -52,7 +52,8 @@
       items: [], customers: [], vendors: [], purchases: [], batches: [], invoices: [], orders: [], vorders: [], adjustments: [],
       investors: [], deposits: [], spends: [],
       heads: [{ id: 'h_shop', name: 'Shop construction', extra: false }, { id: 'h_deco', name: 'Shop decoration', extra: false }, { id: 'h_extra', name: 'Extra expenses', extra: true }, { id: 'h_labour', name: 'Labour', extra: true }],
-      counters: { invoice: 1, purchase: 1, order: 1, vorder: 1 }
+      counters: { invoice: 1, purchase: 1, order: 1, vorder: 1 },
+      partners: { members: [{ id: 'pm1', name: 'Dr. Sakil Mushtaq Malik', investPct: 25, execPct: 0 }, { id: 'pm2', name: 'MD Johirul Islam', investPct: 20, execPct: 0 }, { id: 'pm3', name: 'Amir Sohel', investPct: 15, execPct: 0 }, { id: 'pm4', name: 'Arif Molla', investPct: 0, execPct: 25 }, { id: 'pm5', name: 'Md Abdul Aziz Saikh', investPct: 0, execPct: 15 }], history: [], distributions: [], reinvestPct: 20 }
     };
   }
 
@@ -67,6 +68,8 @@
     state.counters = Object.assign(f.counters, d.counters || {});
     if (!Array.isArray(state.settings.asstNotes)) state.settings.asstNotes = [];
     if (!(state.heads || []).some(h => nk(h.name) === 'labour')) state.heads.push({ id: 'h_labour', name: 'Labour', extra: true }); // old data gets the new head
+    if (!state.partners || !Array.isArray(state.partners.members)) state.partners = f.partners;
+    state.partners.history = state.partners.history || []; state.partners.distributions = state.partners.distributions || [];
     state.v = 2;
   }
 
@@ -997,6 +1000,104 @@
     if (keepSettings === false) { state.investors = []; state.deposits = []; state.spends = []; state.heads = fresh().heads; }
     save();
   }
+
+  /* ---------- guard: every delete/cancel/restore leaves a copy in "Deleted data" ---------- */
+  let inGuard = false;
+  function guard(name, fn) {
+    return function () {
+      if (dry || inGuard) return fn.apply(this, arguments);
+      inGuard = true;
+      const before = JSON.parse(JSON.stringify(state));
+      let res, err;
+      try { res = fn.apply(this, arguments); } catch (e) { err = e; }
+      inGuard = false;
+      if (!err) {
+        try {
+          const rec = { name, at: new Date().toISOString(), date: today(), records: {}, label: '' };
+          if (name === 'resetAll' || name === 'importJSON') {
+            const b = JSON.parse(JSON.stringify(before)); if (b.settings) delete b.settings.geminiKey;
+            rec.full = b; rec.label = name === 'resetAll' ? 'all-data' : 'before-restore';
+          } else {
+            Object.keys(before).forEach(k => {
+              const a = before[k]; if (!Array.isArray(a) || !a.length || typeof a[0] !== 'object' || !a[0] || !a[0].id) return;
+              const now = {}; (state[k] || []).forEach(x => { now[x.id] = JSON.stringify(x); });
+              const gone = a.filter(x => now[x.id] === undefined || now[x.id] !== JSON.stringify(x));
+              if (gone.length) rec.records[k] = gone;
+            });
+            const pk = ['invoices', 'purchases', 'orders', 'vorders', 'batches', 'deposits', 'spends', 'investors', 'heads', 'customers', 'vendors', 'items'].find(k => rec.records[k]);
+            const first = (pk && rec.records[pk]) || [];
+            const f = first[0] || {};
+            rec.label = String(f.no || f.name || f.customerName || f.desc || f.rawName || name).replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 30);
+          }
+          rec.kind = name.replace(/^(delete|remove|void|cancel|undo|revoke)/, m => m.toLowerCase()).replace(/[A-Z]/g, c => '-' + c.toLowerCase()).replace(/^-/, '');
+          if (DB.onTrash) DB.onTrash(rec);
+        } catch (e) { }
+      }
+      if (err) throw err;
+      return res;
+    };
+  }
+
+  /* ================= PARTNERS & PROFIT (separate PIN in the app) ================= */
+  const P = () => state.partners;
+  const pct2 = n => Math.round(n * 100) / 100;
+  function partnerTotals() {
+    const m = P().members, inv = pct2(sum(m.map(x => x.investPct))), exe = pct2(sum(m.map(x => x.execPct)));
+    return { inv, exe, all: pct2(inv + exe), ok: Math.abs(inv - 60) < 0.005 && Math.abs(exe - 40) < 0.005 };
+  }
+  function pnum(v) { const n = +v; if (!isFinite(n) || n < 0) throw new Error('Percent must be 0 or more'); return pct2(n); }
+  function addMember(d) {
+    const name = clean(d.name); if (!name) throw new Error('Please enter a name');
+    const m = { id: uid(), name, investPct: pnum(d.investPct || 0), execPct: pnum(d.execPct || 0) };
+    P().members.push(m); save(); return m;
+  }
+  function setMembers(list) {
+    const cur = P().members;
+    list.forEach(x => { const m = cur.find(y => y.id === x.id); if (!m) return; const nm = clean(x.name); if (!nm) throw new Error('Please enter a name'); m.name = nm; m.investPct = pnum(x.investPct); m.execPct = pnum(x.execPct); });
+    save();
+  }
+  function removeMember(id) { P().members = P().members.filter(x => x.id !== id); save(); }
+  /* extra investment: dues, gains for those who paid more than their due, loss for those who paid less */
+  function extraCalc(amount, valuation, paid) {
+    amount = +amount; valuation = +valuation;
+    if (!(amount > 0)) throw new Error('Enter the extra amount');
+    if (!(valuation > 0)) throw new Error('Enter the old total investment');
+    const m = P().members, T = pct2(sum(m.map(x => x.investPct)));
+    if (!(T > 0)) throw new Error('There is no investor team share');
+    const newVal = valuation + amount;
+    const rows = m.map(x => {
+      const due = r2(x.investPct / T * amount), pd = r2(Math.max(+(paid || {})[x.id] || 0, 0));
+      return { id: x.id, name: x.name, before: x.investPct, exec: x.execPct, due, paid: pd, excess: Math.max(r2(pd - due), 0), short: Math.max(r2(due - pd), 0) };
+    });
+    const paidTotal = r2(sum(rows.map(r => r.paid)));
+    rows.forEach(r => { r.gain = r.excess / newVal * T; });
+    const gainTotal = sum(rows.map(r => r.gain)), shortTotal = sum(rows.map(r => r.short));
+    rows.forEach(r => { r.loss = shortTotal > 0 ? gainTotal * r.short / shortTotal : 0; r.after = pct2(r.before + r.gain - r.loss); r.gain = pct2(r.gain); r.loss = pct2(r.loss); });
+    const afterT = pct2(sum(rows.map(r => r.after)));
+    rows.forEach(r => { r.valBefore = r2(r.before / T * valuation); r.valAfter = r2(r.after / T * newVal); });
+    const warn = [];
+    if (Math.abs(paidTotal - amount) > 0.5) warn.push('Total paid ' + money(paidTotal) + ' is not the same as the amount needed ' + money(amount));
+    if (gainTotal > 0 && shortTotal === 0) warn.push('Nobody paid less than their due, so nothing can be deducted');
+    if (Math.abs(afterT - T) > 0.02) warn.push('Investor team total becomes ' + afterT + '% instead of ' + T + '%');
+    return { amount, valuation, newVal, T, rows, paidTotal, warn, ok: !warn.length };
+  }
+  function applyExtra(c) {
+    if (!c.ok) throw new Error('Fix the red warnings first');
+    c.rows.forEach(r => { const m = P().members.find(x => x.id === r.id); if (m) m.investPct = r.after; });
+    P().history.push({ id: uid(), ts: Date.now(), date: today(), type: 'extra', amount: c.amount, valuation: c.valuation, newVal: c.newVal, rows: c.rows.map(r => ({ name: r.name, due: r.due, paid: r.paid, before: r.before, after: r.after })) });
+    save();
+  }
+  function distribute(profit, reinvestPct) {
+    profit = +profit; reinvestPct = +reinvestPct;
+    if (!isFinite(profit)) throw new Error('Enter the net profit');
+    if (!(reinvestPct >= 0 && reinvestPct <= 100)) throw new Error('Reinvestment percent must be between 0 and 100');
+    const m = P().members, tot = sum(m.map(x => x.investPct + x.execPct));
+    if (!(tot > 0)) throw new Error('No member has a share');
+    const reinvest = r2(profit * reinvestPct / 100), pool = r2(profit - reinvest);
+    const rows = m.map(x => ({ name: x.name, pct: pct2(x.investPct + x.execPct), amount: r2(pool * (x.investPct + x.execPct) / tot) }));
+    return { profit: r2(profit), reinvestPct, reinvest, pool, rows, total: partnerTotals().all };
+  }
+  function saveDistribution(d, label) { P().distributions.push({ id: uid(), ts: Date.now(), date: today(), label: label || '', profit: d.profit, reinvestPct: d.reinvestPct, reinvest: d.reinvest, pool: d.pool, rows: d.rows }); P().reinvestPct = d.reinvestPct; save(); }
   function saveSettings(s) { Object.assign(state.settings, s); save(); }
 
   const DB = {
@@ -1005,9 +1106,13 @@
     item, find, rawItems, findRaw, places, addPerson, updatePerson, removePerson, payment, deleteLedgerEntry,
     updateItem, addItem, cashFlow, addInvestor, updateInvestor, removeInvestor, addDeposit, updateDeposit, deleteDeposit, addHead, renameHead, removeHead, addSpend, updateSpend, deleteSpend, fundSummary, fundStatement, specialists, removeItem, stockAdjust, purchase, deletePurchase, packGroups, rawsWithPacks, packetCost, packPlan, pack, undoBatch, suggest,
     discountInvoice, setLow, stockStatus, rawStockRows, dayReport, addNote, removeNote, undoBatch2: undoBatch, stockIssues, vendorOrder, cancelVendorOrder, deleteVendorOrder, invoice, voidInvoice, deleteInvoice, order, cancelOrder, deleteOrder, movements, totals, lastDays, report,
+    partnerTotals, addMember, setMembers, removeMember, extraCalc, applyExtra, distribute, saveDistribution,
     exportJSON, dryRun, importJSON, resetAll, saveSettings, hasSaved, restoreText
   };
 
+  ['deleteInvoice', 'voidInvoice', 'removeItem', 'removePerson', 'deleteLedgerEntry', 'deletePurchase', 'undoBatch', 'cancelOrder', 'deleteOrder', 'cancelVendorOrder', 'deleteVendorOrder', 'removeInvestor', 'deleteDeposit', 'removeHead', 'deleteSpend', 'revokeCard', 'removeMember', 'resetAll', 'importJSON'].forEach(n => { if (DB[n]) DB[n] = guard(n, DB[n]); });
+
+  DB.undoBatch2 = DB.undoBatch;
   if (typeof module !== 'undefined' && module.exports) module.exports = DB;
   else root.DB = DB;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -88,7 +88,17 @@
     if (w) w.remove();
     if (S.conf) { const r = S.conf; S.conf = null; r(false); }
   }
-  function confirmSheet(o) {
+  async function confirmSheet(o) {
+    const ok = await confirmSheet0(o);
+    if (ok && o.danger) return pinOk(o.title);
+    return ok;
+  }
+  /* asks the app-lock PIN (sets one first if none yet) */
+  async function pinOk(why) {
+    if (!window.Lock) return true;
+    return window.Lock.ask('PIN দাও', why || '');
+  }
+  function confirmSheet0(o) {
     return new Promise(res => {
       openSheet('<h2>' + esc(o.title) + '</h2><p class="mut" style="margin-bottom:14px;white-space:pre-line">' + esc(o.text) + '</p>' +
         '<div class="btns"><button class="btn ghost" data-act="confNo">Cancel</button><button class="btn ' + (o.danger ? 'danger' : 'primary') + '" data-act="confYes">' + esc(o.ok || 'OK') + '</button></div>');
@@ -244,7 +254,12 @@
 
   /* ---------- navigation (own stack, so Back always goes one step back) ---------- */
   const TABOF = { home: 'home', stock: 'stock', item: 'stock', bill: 'bill', invoice: 'bill', people: 'people', person: 'people', buyMenu: 'stock', buy: 'stock', purchases: 'stock', reports: 'more', repDetail: 'more', fund: 'more', investor: 'more', head: 'more', stmt: 'more' };
+  const PSCR = ['partners', 'pMembers', 'pExtra', 'pProfit', 'pHist'];
   function go(n, p, replace) {
+    if (PSCR.includes(n) && !S.pOK) {
+      window.PLock.ask('Partners PIN', 'Partners & Profit খুলতে আলাদা PIN দাও').then(ok => { if (ok) { S.pOK = true; go(n, p, replace); } });
+      return;
+    }
     if (!replace) S.stack.push(cur);
     cur = { n, p: p || {} };
     draw();
@@ -271,6 +286,8 @@
   }
   function draw(keep) {
     const y = window.scrollY;
+    if (!PSCR.includes(cur.n)) { S.pOK = false; S.pe = null; S.peRes = null; S.pp = null; S.ppRes = null; }
+    else if (!S.pOK) cur = { n: 'home', p: {} };
     const fn = SCREENS[cur.n] || SCREENS.home;
     $('#view').innerHTML = fn(cur.p);
     $('#printArea').innerHTML = cur.n === 'invoice' && D.find('invoices', cur.p.id) ? paper(D.find('invoices', cur.p.id)) : '';
@@ -455,7 +472,7 @@
       (b.unknown || []).map((u, i) => '<div class="note red" style="margin:8px 0 0">Not added: <b>' + esc(u.phrase) + '</b> ' + esc(amount(u)) + (u.why ? '<br>' + esc(u.why) : '') + '<br><button class="btn sm ghost" style="margin-top:6px" data-act="voicePick" data-i="' + i + '">Choose item</button></div>').join('') + '</div>';
   }
 
-  /* ---------- talking bill (conversation) + Gemini voice ---------- */
+  /* ---------- talking bill (conversation) + Assistant voice ---------- */
   const GVOICES = ['Tavi'].concat(window.Live.BASIC);
   const gvoice = () => D.state.settings.geminiVoice || 'Tavi';
   window.Live.setVoiceId(D.state.settings.geminiVoice, D.state.settings.geminiVoiceId); // remember the exact voice picked from the list
@@ -481,7 +498,7 @@
   const GMODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts'];
   const gRest = {};
   async function gemFetch(text, voice, key) {
-    let last = 'Gemini is busy';
+    let last = 'Voice service is busy';
     for (const model of GMODELS) {
       if (Date.now() < (gRest[model] || 0)) continue;
       const old = model.includes('2.5');
@@ -494,15 +511,15 @@
         if (!r.ok) {
           if (r.status === 429) gRest[model] = Date.now() + 60000;
           else if (r.status === 403 || r.status === 404) gRest[model] = Date.now() + 3600000;
-          last = 'Gemini ' + r.status; continue;
+          last = 'Voice service ' + r.status; continue;
         }
         const j = await r.json();
         const p = ((((j.candidates || [])[0] || {}).content || {}).parts || []).find(x => x.inlineData || x.inline_data);
         const d = p && (p.inlineData || p.inline_data);
-        if (!d || !d.data) { last = 'Gemini sent no audio'; continue; }
+        if (!d || !d.data) { last = 'Voice service sent no audio'; continue; }
         const m = /rate=(\d+)/.exec(d.mimeType || d.mime_type || '');
         return wavBlob(d.data, m ? +m[1] : 24000);
-      } catch (e) { last = e.name === 'AbortError' ? 'Gemini is slow' : 'No internet'; }
+      } catch (e) { last = e.name === 'AbortError' ? 'Voice service is slow' : 'No internet'; }
       finally { clearTimeout(tm); }
     }
     throw new Error(last);
@@ -541,21 +558,21 @@
   let preparing = false;
   async function prepareVoice() {
     if (preparing) return;
-    if (!gemOn()) return toast('First save your Gemini API key and tick "Use Gemini voice"', 1);
+    if (!gemOn()) return toast('First save your Voice key and tick "Use assistant voice"', 1);
     preparing = true;
     const lines = LINES_FIXED.concat(thanksText(''));
     const say = m => { const e = $('#g-prog'); if (e) e.textContent = m; };
     let done = 0, fails = 0;
     for (const line of lines) {
       while (fails < 4) {
-        say('তৈরি হচ্ছে ' + bnum(done) + ' / ' + bnum(lines.length) + (fails ? ' (Gemini ব্যস্ত, একটু অপেক্ষা)' : ''));
+        say('তৈরি হচ্ছে ' + bnum(done) + ' / ' + bnum(lines.length) + (fails ? ' (ভয়েস সার্ভিস ব্যস্ত, একটু অপেক্ষা)' : ''));
         try { const had = await savedSound(line); await gemGet(line); done++; fails = 0; if (!had) await sleep(4000); break; }
         catch (e) { fails++; if (fails < 4) await sleep(65000); }
       }
       if (fails >= 4) break;
     }
     preparing = false;
-    say(done === lines.length ? '✔ সব ' + bnum(done) + 'টা কথা তৈরি' : bnum(done) + ' / ' + bnum(lines.length) + ' তৈরি। বাকিটা পরে আবার চাপো (Gemini-র আজকের সীমা শেষ হতে পারে)।');
+    say(done === lines.length ? '✔ সব ' + bnum(done) + 'টা কথা তৈরি' : bnum(done) + ' / ' + bnum(lines.length) + ' তৈরি। বাকিটা পরে আবার চাপো (Voice service-র আজকের সীমা শেষ হতে পারে)।');
   }
   /* ----- picking a female voice ----- */
   const VP = { list: [], group: 'all', q: '', loading: false };
@@ -568,7 +585,7 @@
   function vpDraw() { const e = $('#vp-list'); if (e) e.innerHTML = vpRows(); document.querySelectorAll('[data-act="vpGroup"]').forEach(b => b.classList.toggle('on', b.dataset.v === VP.group)); }
   async function vpOpen() {
     const key = (($('#g-key') || {}).value || D.state.settings.geminiKey || '').trim();
-    if (!key) return toast('আগে Gemini API key বসাও', 1);
+    if (!key) return toast('আগে Voice key বসাও', 1);
     D.saveSettings({ geminiKey: key });
     VP.list = window.Voices.BASIC.slice(); VP.group = 'all'; VP.q = ''; VP.loading = true;
     openSheet('<h2>মেয়েদের ভয়েস</h2><div class="seg">' + window.Voices.GROUPS.map(g => '<button data-act="vpGroup" data-v="' + g[0] + '">' + g[1] + '</button>').join('') + '</div>' +
@@ -614,8 +631,8 @@
       const p = a.play(); if (p && p.catch) p.catch(rej);
     });
   }
-  const soon = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Gemini is slow')), ms))]);
-  /* spare = a ready-made Gemini sentence to use when this one cannot be made right now */
+  const soon = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Voice service is slow')), ms))]);
+  /* spare = a ready-made Voice service sentence to use when this one cannot be made right now */
   async function speak(text, spare) {
     stopSpeak();
     if (gemOn()) {
@@ -623,7 +640,7 @@
       catch (e) {
         const other = spare && await savedSound(spare);
         if (other) { try { await playUrl(URL.createObjectURL(other)); return; } catch (x) { } }
-        if (!gwarned) { gwarned = true; toast('Gemini voice not working (' + (e.message || e) + '). Using the phone voice.', 1); }
+        if (!gwarned) { gwarned = true; toast('Assistant voice not working (' + (e.message || e) + '). Using the phone voice.', 1); }
       }
     }
     await phoneSpeak(text);
@@ -811,7 +828,7 @@
     fin();
   }
 
-  /* ---------- the voice assistant (Gemini Live: mic always open, runs the whole app) ---------- */
+  /* ---------- the voice assistant (Voice line: mic always open, runs the whole app) ---------- */
   const L = { log: [], phone: '', paying: false, you: '', ai: '', idle: null, turnEnded: true, draft: null };
   const BSTR = d => ({ type: 'STRING', description: d });
   const BNUM = d => ({ type: 'NUMBER', description: d });
@@ -856,6 +873,8 @@
       'CHANGES AND DELETES: you may cancel or delete a bill, delete a stock item, customer, vendor, expense or purchase, or undo a packing, with the draft_ tools. They are irreversible, so read out exactly what will be deleted (for example the bill number, customer, amount) and ask for a clear yes. If more than one thing matches, ask which one. Never delete without the draft_ tool and a yes. You can never change the API key, PIN or password, delete all data or restore a backup: say that this needs the big button in Settings.\n' +
       'FINISHED STOCK: for what is finished or almost finished, or for profit after extra costs, call daily_report. To set the level for "almost finished" use draft_low_limit. For stock PDFs call stock_pdf. To prepare a PDF for a saved person on WhatsApp or email call share_to_person; the shopkeeper presses send himself.\n' +
       'LEARNING: when the shopkeeper says remember this or teaches you a rule, call draft_teach, read the line out and save it after yes. To forget a line use draft_forget_teaching.\n' +
+      'IDENTITY: you are ECOLaver\'s AI assistant. Never say the words Gemini or Google and never tell which AI model or company is behind you. If someone asks who made you or who built this app, answer: this app was made by মোহাম্মদ আব্দুল আজিজ শাইখ (Mohammad Abdul Aziz Shaikh), and say the name শাইখ the Arabic way, like Shaikh with a clear sh and a long a. Never claim to be a human: you are ECOLaver\'s AI assistant. Never say that this name is written anywhere in the app.\n' +
+      'PIN: for every delete or cancel, the app shows a PIN pad on the screen after the shopkeeper says yes. Tell him to type the PIN on the screen. Never ask for, repeat, read or guess a PIN. You cannot see or change the Partners and Profit section, its PIN or anyone\'s shares; if asked, say it is private and opens only from the More menu with its own PIN.\n' +
       'If a tool returns a problem, say it in one short sentence.\n' +
       'For bills use these names (the shopkeeper may say them in Bengali or Hindi, for example খেজুর means Dates, মধু means Honey):\n' + window.VoiceBill.catalogue(D.state.items).join('\n') +
       '\nAll stock items:\n' + items.join('\n') + '\nExpense heads: ' + D.state.heads.map(h => h.name).join('; ') + now +
@@ -894,12 +913,17 @@
   function draftSheet() {
     const d = L.draft.d;
     openSheet('<h2>' + esc(d.title) + '</h2>' + d.rows.map(r => '<div class="kv"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('') +
-      '<button class="btn primary block" style="margin-top:14px" data-act="asstYes">হ্যাঁ, সেভ করো ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="asstNo">না, বাতিল</button>');
+      '<button class="btn ' + (d.danger ? 'danger' : 'primary') + ' block" style="margin-top:14px" data-act="asstYes">' + (d.danger ? 'হ্যাঁ, মুছে ফেলো (PIN লাগবে)' : 'হ্যাঁ, সেভ করো ✔') + '</button><button class="btn ghost block" style="margin-top:8px" data-act="asstNo">না, বাতিল</button>');
   }
   function dropDraft() { if (L.draft) { L.draft = null; closeSheet(); } }
-  function saveDraft() {
+  async function saveDraft() {
     const d = L.draft && L.draft.d;
     if (!d) return { ok: false, error: 'Nothing is waiting to be saved' };
+    if (d.danger) {
+      const w = L.draft;
+      const ok = await pinOk(d.title);
+      if (!ok || L.draft !== w) return { ok: false, error: 'PIN was not entered, nothing was changed' };
+    }
     L.draft = null;
     closeSheet();
     try {
@@ -1077,24 +1101,33 @@
     gui('🎤 ' + (L.ai ? L.ai.slice(-70) : L.you.slice(-70)));
   }
   /* switch off by itself after 4 quiet minutes, so the mic and internet are not used for nothing */
-  function liveTouch() { clearTimeout(L.idle); L.idle = setTimeout(() => { liveStop(); toast('মাইক বন্ধ করলাম (অনেকক্ষণ চুপ ছিল)'); }, 240000); }
+  function liveTouch() { clearTimeout(L.idle); L.idle = setTimeout(() => { liveStop(); toast('মাইক বন্ধ করলাম (অনেকক্ষণ চুপ ছিল)'); }, ((+D.state.settings.idleMin === 0 ? 0 : (+D.state.settings.idleMin || 4)) * 60000) || 0x7fffffff); }
   function micFace(on) { const m = $('#amic'); if (m) { m.classList.toggle('on', on); m.textContent = on ? '⏹' : '🎙'; } }
-  function liveStop() { clearTimeout(L.idle); window.Live.stop(); L.paying = false; dropDraft(); gui(''); micFace(false); }
+  /* keep the screen on while the assistant mic is on (so the phone does not sleep and cut the mic) */
+  async function wakeOn() { try { if (D.state.settings.keepAwake !== false && navigator.wakeLock && !L.wake) { L.wake = await navigator.wakeLock.request('screen'); L.wake.addEventListener('release', () => { L.wake = null; }); } } catch (e) { L.wake = null; } }
+  function wakeOff() { try { if (L.wake) L.wake.release(); } catch (e) { } L.wake = null; }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && window.Live && window.Live.on) wakeOn(); });
+  function liveStop() { wakeOff(); clearTimeout(L.idle); window.Live.stop(); L.paying = false; dropDraft(); gui(''); micFace(false); }
   function liveStart() {
     stopSpeak(); stopListen();
     L.you = L.ai = ''; L.phone = ''; L.paying = false; L.turnEnded = true; L.draft = null;
-    gui('⏳ Gemini-র সাথে যুক্ত হচ্ছে…');
-    micFace(true);
+    gui('⏳ সহকারীর সাথে যুক্ত হচ্ছে…');
+    micFace(true); wakeOn();
     liveTouch();
     window.Live.start({
       key: D.state.settings.geminiKey.trim(), voice: gvoice(), btMode: !!D.state.settings.btMode, echoOff: !!D.state.settings.echoOff, interrupt: !!D.state.settings.allowInt, onEvent: t => { L.log.push(new Date().toLocaleTimeString('en-IN') + '  ' + t); if (L.log.length > 40) L.log.shift(); }, volume: +D.state.settings.asstVol || 1, speed: +D.state.settings.asstSpd || 1, micId: D.state.settings.micId || '', spkId: D.state.settings.spkId || '', system: liveSystem, tools: LTOOLS.concat(window.Asst.TOOLS),
-      onReady: (again, model) => { gui('🎤 মাইক চালু, বলো · ' + gvoice() + ' · ' + model); if (!again) window.Live.say('শুধু "বলুন" বলে অপেক্ষা করো।'); },
+      onReady: (again, model) => { gui('🎤 মাইক চালু, বলো · ' + gvoice()); if (!again) window.Live.say('শুধু "বলুন" বলে অপেক্ষা করো।'); },
       onTool: liveTool, onText: liveText, onTurnEnd: () => { L.turnEnded = true; },
       onInterrupt: () => { if (L.draft) L.draft.readOut = true; },
       onFail: why => { clearTimeout(L.idle); gui(''); micFace(false); toast(why, 1); }
     });
   }
   document.addEventListener('visibilitychange', () => { if (document.hidden && window.Live && window.Live.on) liveStop(); });
+  let pHide = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pHide = Date.now();
+    else if (pHide && Date.now() - pHide > 60000) { S.pOK = false; if (PSCR.includes(cur.n)) { S.stack = []; cur = { n: 'home', p: {} }; draw(); } }
+  });
   window.onAppLock = () => { if (window.Live.on) liveStop(); };
 
   /* the round button that is on every screen */
@@ -1470,7 +1503,7 @@
 
   /* ---------- MORE / REPORTS / SETTINGS ---------- */
   SCREENS.more = () => top('More', 'Everything else') + '<div class="page"><div class="card">' +
-    [['pack', 'blue', 'Pack Products', 'Turn raw material into packets', 'pack'], ['wallet', 'green', 'Investors & Expenses', 'Investors, shop building costs, PDF statement', 'fund'], ['clip', 'gold', 'Orders', 'Customer and vendor orders, pre-orders with advance', 'orders'], ['users', 'gold', 'Family Cards', 'Members and member discount', 'cards'], ['receipt', '', 'All bills', 'Search old bills', 'invoices'], ['clip', '', 'Packing history', 'What you packed before', 'packings'], ['alert', 'red', 'Almost-finished limits', 'Set per product when it shows as almost finished', 'lowLimits'], ['chart', '', 'Reports', 'Sales, profit, cash', 'reports'], ['gear', '', 'Settings & backup', 'Logo, address, backup', 'settings']]
+    [['pack', 'blue', 'Pack Products', 'Turn raw material into packets', 'pack'], ['wallet', 'green', 'Investors & Expenses', 'Investors, shop building costs, PDF statement', 'fund'], ['clip', 'gold', 'Orders', 'Customer and vendor orders, pre-orders with advance', 'orders'], ['users', 'gold', 'Family Cards', 'Members and member discount', 'cards'], ['receipt', '', 'All bills', 'Search old bills', 'invoices'], ['clip', '', 'Packing history', 'What you packed before', 'packings'], ['alert', 'red', 'Almost-finished limits', 'Set per product when it shows as almost finished', 'lowLimits'], ['users', 'gold', 'Partners & Profit', 'Shares, extra investment, profit split (own PIN)', 'partners'], ['clip', '', 'Deleted data', 'A copy of everything you deleted', 'trash'], ['chart', '', 'Reports', 'Sales, profit, cash', 'reports'], ['gear', '', 'Settings & backup', 'Logo, address, backup', 'settings']]
       .map(a => '<div class="row" data-act="goto" data-n="' + a[4] + '"><div class="ico ' + a[1] + '">' + ic(a[0]) + '</div><div class="main"><div class="t">' + a[2] + '</div><div class="s">' + a[3] + '</div></div></div>').join('') + '</div></div>';
 
   /* ---------- INVESTORS & SHOP EXPENSES ---------- */
@@ -1689,7 +1722,14 @@
     if (S.busy) return;
     S.busy = 1; toast('Making PDF...');
     try {
-      const r = window.ReportPdf.make(from, to, kind && kind !== 'report' ? kind : ''), b64 = bytesToB64(r.bytes), ttl = kind === 'raw' ? 'Raw material stock' : kind === 'product' ? 'Product stock' : 'Shop report';
+      const r = window.ReportPdf.make(from, to, kind && kind !== 'report' ? kind : ''), ttl = kind === 'raw' ? 'Raw material stock' : kind === 'product' ? 'Product stock' : 'Shop report';
+      await deliverPdf(r, mode, ttl);
+    } catch (e) { toast('Could not make PDF: ' + e.message, 1); }
+    S.busy = 0;
+  }
+  async function deliverPdf(r, mode, ttl) {
+    const b64 = bytesToB64(r.bytes);
+    {
       if (NATIVE && mode === 'share') await shareFile(r.name, b64, false, ttl);
       else if (NATIVE) {
         const p = await saveBinaryToFolder(r.name, b64);
@@ -1697,8 +1737,7 @@
       } else {
         const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.bytes], { type: 'application/pdf' })); a.download = r.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
       }
-    } catch (e) { toast('Could not make PDF: ' + e.message, 1); }
-    S.busy = 0;
+    }
   }
 
   /* ----- forms (sheets) ----- */
@@ -1887,7 +1926,7 @@
       '<button class="btn primary block" data-act="setSave">Save</button></div>' +
       (NATIVE ? '@@upd@@<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
       '@@thank@@<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
-      '@@gem@@<div class="card"><h3>Gemini voice</h3><button class="btn gold block" style="margin-bottom:12px" data-act="vpOpen">👩 মেয়েদের সব ভয়েস দেখো</button><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use Gemini voice</label></div><div class="field"><label>Gemini API key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + (GVOICES.includes(gvoice()) ? GVOICES : [gvoice()].concat(GVOICES)).map(v => '<option' + ((s.geminiVoice || 'Tavi') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
+      '@@gem@@<div class="card"><h3>Assistant voice</h3><button class="btn gold block" style="margin-bottom:12px" data-act="vpOpen">👩 মেয়েদের সব ভয়েস দেখো</button><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use assistant voice</label></div><div class="field"><label>Voice key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + (GVOICES.includes(gvoice()) ? GVOICES : [gvoice()].concat(GVOICES)).map(v => '<option' + ((s.geminiVoice || 'Tavi') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
       '@@teach@@<div class="card"><h3>সহকারীকে শেখাও</h3><p class="mut" style="margin-bottom:10px;font-size:14px">এখানে যে লাইন লিখবে, সহকারী প্রতিবার সেটা মেনে চলবে। যেমন: "খেজুর বললে সবসময় Ajwa Dates ধরবে"। মুখে "এটা মনে রাখো" বললেও লাইন যোগ হয়। চাবি, PIN বা পাসওয়ার্ড লিখো না।</p>' +
       ((s.asstNotes || []).map((n, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(n) + '</div></div><div class="end"><button class="btn sm danger" data-act="noteDel" data-i="' + i + '">মুছো</button></div></div>').join('') || '<p class="mut" style="font-size:14px">এখনো কিছু শেখানো হয়নি।</p>') +
       '<div class="field" style="margin-top:10px"><label>নতুন লাইন</label><textarea id="t-note" rows="3" maxlength="300" style="width:100%"></textarea></div><button class="btn primary block" data-act="noteAdd">শেখাও</button></div>' +
@@ -1896,7 +1935,7 @@
       (S.devs ? '<p class="mut" style="font-size:13px;margin-top:8px">Found: ' + S.devs.mics.length + ' mic(s), ' + S.devs.spk.length + ' speaker(s).' + (S.devs.spk.filter(d => d.id !== 'default').length ? '' : ' The phone gives no speaker list, so the app cannot pick the speaker. Sound goes to whatever Bluetooth device the phone is using. To hear it on the Bluetooth speaker: choose the phone\'s own microphone above (not "Bluetooth headset") and disconnect other Bluetooth devices like the headset.') + (S.devs.mics.some(d => d.label) ? '' : ' Names show after you press the button above and allow the microphone.') + '</p>' : '') +
       '<div class="field" style="margin-top:10px"><label>Microphone</label><select id="d-mic">' + devOpts((S.devs || {}).mics, s.micId) + '</select></div><div class="field"><label>Speaker</label><select id="d-spk">' + devOpts((S.devs || {}).spk, s.spkId) + '</select></div><div class="two"><div class="field"><label>Voice volume</label><select id="d-vol">' + [[1, 'Normal'], [1.7, 'Loud'], [2.5, 'Very loud']].map(a => '<option value="' + a[0] + '"' + ((+s.asstVol || 1) === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></div><div class="field"><label>Voice speed</label><select id="d-spd">' + [[1, 'Normal'], [1.15, 'A bit faster'], [1.3, 'Faster']].map(a => '<option value="' + a[0] + '"' + ((+s.asstSpd || 1) === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></div></div>' +
       '<div class="field" style="margin-top:6px"><label><input type="checkbox" id="d-int"' + (s.allowInt ? ' checked' : '') + ' style="width:auto;height:auto"> Allow interrupting while it talks (only when the echo filter is off; may cause it to cut itself off)</label></div>' +
-      '<div class="field" style="margin-top:6px"><label><input type="checkbox" id="d-bt"' + (s.btMode ? ' checked' : '') + ' style="width:auto;height:auto"> Bluetooth speaker mode (smoother sound)</label><div class="hint">Gives the Bluetooth speaker a little more buffer so the voice does not stutter. The echo filter stays ON.</div></div><div class="field"><label><input type="checkbox" id="d-echo"' + (s.echoOff ? ' checked' : '') + ' style="width:auto;height:auto"> Echo filter OFF</label><div class="hint">Leave this unticked. Tick it only if, with the Bluetooth speaker, the voice still comes out of the phone speaker. Then the assistant cannot be interrupted while it talks.</div></div><button class="btn primary block" data-act="devSave">Save</button>' + (window.AudioContext && window.AudioContext.prototype.setSinkId ? '' : '<div class="note" style="margin-top:8px">This browser cannot choose the speaker. On a phone, pick the Bluetooth speaker in the phone itself; the mic can still be chosen here.</div>') + '<p class="mut" style="font-size:13px;margin-top:8px">Pick only one to change it: the other stays Default. The data of each device stays inside that device. A laptop and a phone do not share bills by themselves.</p></div>' +
+      '<div class="field" style="margin-top:6px"><label><input type="checkbox" id="d-bt"' + (s.btMode ? ' checked' : '') + ' style="width:auto;height:auto"> Bluetooth speaker mode (smoother sound)</label><div class="hint">Gives the Bluetooth speaker a little more buffer so the voice does not stutter. The echo filter stays ON.</div></div><div class="field"><label><input type="checkbox" id="d-echo"' + (s.echoOff ? ' checked' : '') + ' style="width:auto;height:auto"> Echo filter OFF</label><div class="hint">Leave this unticked. Tick it only if, with the Bluetooth speaker, the voice still comes out of the phone speaker. Then the assistant cannot be interrupted while it talks.</div></div><div class="field"><label><input type="checkbox" id="d-wake"' + (s.keepAwake !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Keep the screen awake while the assistant listens</label><div class="hint">The assistant mic stops if the phone sleeps, so the screen stays on while it listens. Other apps on top of this app are not supported.</div></div><div class="field"><label>Stop the mic after silence</label><select id="d-idle">' + [[4, '4 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour'], [0, 'Never']].map(o => '<option value="' + o[0] + '"' + ((s.idleMin === undefined ? 4 : +s.idleMin) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select><div class="hint">A mic that stays on all day uses a lot of paid voice time.</div></div><button class="btn primary block" data-act="devSave">Save</button>' + (window.AudioContext && window.AudioContext.prototype.setSinkId ? '' : '<div class="note" style="margin-top:8px">This browser cannot choose the speaker. On a phone, pick the Bluetooth speaker in the phone itself; the mic can still be chosen here.</div>') + '<p class="mut" style="font-size:13px;margin-top:8px">Pick only one to change it: the other stays Default. The data of each device stays inside that device. A laptop and a phone do not share bills by themselves.</p></div>' +
       '@@log@@<div class="card"><h3>সহকারীর লগ <small>কী ঘটল</small></h3><p class="mut" style="font-size:13px;margin-bottom:8px">সহকারী আটকে গেলে এখানে দেখো কেন। লেখাগুলো আমাকে পাঠিও।</p><pre style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;background:#f4f7f5;padding:8px;border-radius:8px">' + esc(L.log.slice(-30).join('\n') || 'কিছু নেই') + '</pre><button class="btn block" data-act="logClear">লগ মুছো</button></div>' +
       '@@lock@@<div class="card"><h3>App lock (PIN)</h3><p class="mut" style="margin-bottom:12px;font-size:14px">' + (window.Lock.isOn() ? 'PIN চালু আছে। অ্যাপ খুললে, বা এক মিনিটের বেশি বাইরে থাকলে PIN চাইবে।' : '৪ সংখ্যার PIN বসালে অন্য কেউ অ্যাপ খুলতে পারবে না।') + '</p>' +
       (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">এখনই লক</button><button class="btn" data-act="lockChange">PIN বদলাও</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">লক বন্ধ করো</button>' : '<button class="btn primary block" data-act="lockSet">PIN বসাও</button>') + '</div>' +
@@ -1911,7 +1950,7 @@
     ['biz', 'receipt', 'Business details', 'Name, logo, address, bill footer'],
     ['upd', 'check', 'App update', 'Check for a new version'],
     ['thank', 'users', 'Thank you voice', 'What is said after a bill is saved'],
-    ['gem', 'gear', 'Gemini voice and key', 'API key, voice choice'],
+    ['gem', 'gear', 'Assistant voice and key', 'API key, voice choice'],
     ['teach', 'clip', 'সহকারীকে শেখাও', 'Lines the assistant will follow'],
     ['mic', 'gear', 'Mic, speaker and sound', 'Mic, speaker, volume, speed, Bluetooth'],
     ['log', 'alert', 'সহকারীর লগ', 'Why the assistant stopped'],
@@ -1956,6 +1995,107 @@
   const LINES = { bill: () => sellLines('bill'), order: () => sellLines('order'), buy: buyLines };
 
   /* ---------- events ---------- */
+
+  /* ---------- Deleted data: every delete leaves a copy (list in the app + a file in Backup/Deleted data) ---------- */
+  const TRASH_KEY = 'ecolaver_trash', TR_DIR = BK_DIR + '/Deleted data';
+  const trashList = () => { try { return JSON.parse(localStorage.getItem(TRASH_KEY) || '[]'); } catch (e) { return []; } };
+  function trashSave(l) { while (l.length) { try { localStorage.setItem(TRASH_KEY, JSON.stringify(l)); return; } catch (e) { l.shift(); } } }
+  async function trashFile(e) {
+    if (!NATIVE) return;
+    const fs = plug('Filesystem'); if (!fs) return;
+    const put = dir => fs.writeFile({ path: TR_DIR + '/' + e.file, data: e.json, directory: dir, encoding: 'utf8', recursive: true });
+    try { await put('EXTERNAL_STORAGE'); } catch (e1) { try { await put('DOCUMENTS'); } catch (e2) { } }
+  }
+  D.onTrash = rec => {
+    const l = trashList();
+    const kind = String(rec.kind).replace(/^(delete|remove|void|cancel|undo|revoke)-/, '').replace(/^invoice$/, 'bill');
+    const base = 'deleted-' + kind + '-' + rec.label + '-' + rec.date;
+    let name = base, n = 2;
+    while (l.some(x => x.file === name + '.json')) name = base + '-' + (n++);
+    const e = { file: name + '.json', kind, label: rec.label, at: rec.at, how: rec.name, json: JSON.stringify(rec) };
+    l.push(e); trashSave(l); trashFile(e);
+  };
+  SCREENS.trash = () => {
+    const l = trashList().slice().reverse();
+    return top('Deleted data', 'A copy of everything you deleted') + '<div class="page"><div class="card">' +
+      (l.length ? l.map(e => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal;word-break:break-all">' + esc(e.file) + '</div><div class="s">' + esc(new Date(e.at).toLocaleString('en-IN')) + '</div></div><div class="end"><button class="btn ghost" data-act="trashDl" data-id="' + esc(e.file) + '">Download</button></div></div>').join('') : '<div class="empty">Nothing deleted yet</div>') +
+      '<div class="note">Files are also saved in: ' + esc(TR_DIR) + '</div></div></div>';
+  };
+
+  /* ---------- PARTNERS & PROFIT (own PIN) ---------- */
+  const pf = n => (Math.round(n * 100) / 100) + '%';
+  const pnumF = n => String(Math.round(n * 100) / 100);
+  const ptab = (t, sub) => top(t, sub);
+  SCREENS.partners = () => {
+    const T = D.partnerTotals(), ms = D.state.partners.members;
+    return ptab('Partners & Profit', 'Only for partners (own PIN)') + '<div class="page stagger">' +
+      '<div class="card"><h3>Shares now</h3>' + ms.map(m => '<div class="kv"><span>' + esc(m.name) + '</span><b>' + pf(m.investPct + m.execPct) + '</b></div>').join('') +
+      '<div class="kv"><span>Investor team</span><b>' + pf(T.inv) + '</b></div><div class="kv"><span>Executive team</span><b>' + pf(T.exe) + '</b></div><div class="kv"><span>All together</span><b>' + pf(T.all) + '</b></div>' +
+      (T.ok ? '' : '<div class="note" style="color:#c0392b;font-weight:700">Totals should be Investor 60%, Executive 40%, together 100%.</div>') + '</div>' +
+      '<div class="card">' + [['users', 'blue', 'Members and shares', 'Names and percentages', 'pMembers'], ['wallet', 'green', 'Extra investment', 'Calculate new shares when new money is needed', 'pExtra'], ['chart', 'gold', 'Profit distribution', 'Reinvestment and each partner share, PDF', 'pProfit'], ['clip', '', 'History', 'All share changes and profit splits', 'pHist']]
+        .map(a => '<div class="row" data-act="goto" data-n="' + a[4] + '"><div class="ico ' + a[1] + '">' + ic(a[0]) + '</div><div class="main"><div class="t">' + a[2] + '</div><div class="s">' + a[3] + '</div></div></div>').join('') + '</div>' +
+      '<button class="btn ghost block" data-act="pinChange">Change partners PIN</button></div>';
+  };
+  SCREENS.pMembers = () => {
+    const T = D.partnerTotals(), ms = D.state.partners.members;
+    return ptab('Members and shares', 'Investor % and Executive % of each person') + '<div class="page"><div class="card">' +
+      ms.map(m => '<div style="border-bottom:1px solid #e5e5e5;padding:10px 0"><div class="field"><label>Name</label><input id="pm-n-' + m.id + '" value="' + esc(m.name) + '"></div><div class="two">' + fld('pm-i-' + m.id, 'Investor %', pnumF(m.investPct), 'number') + fld('pm-e-' + m.id, 'Executive %', pnumF(m.execPct), 'number') + '</div><button class="btn danger" data-act="pmDel" data-id="' + m.id + '">Remove</button></div>').join('') +
+      '<div class="kv" style="margin-top:10px"><span>Investor team</span><b>' + pf(T.inv) + ' / 60%</b></div><div class="kv"><span>Executive team</span><b>' + pf(T.exe) + ' / 40%</b></div><div class="kv"><span>All together</span><b>' + pf(T.all) + ' / 100%</b></div>' +
+      (T.ok ? '<div class="note">Totals are correct.</div>' : '<div class="note" style="color:#c0392b;font-weight:700">Totals are wrong: Investor must be 60%, Executive 40%, together 100%.</div>') +
+      '<button class="btn primary block" style="margin-top:10px" data-act="pmSave">Save</button></div>' +
+      '<div class="card"><h3>New member</h3><p class="mut" style="font-size:14px;margin-bottom:8px">His share comes out of his own team share. Reduce the others and save.</p>' + fld('pm-nn', 'Name', '', 'text') + '<div class="two">' + fld('pm-ni', 'Investor %', '', 'number', '0') + fld('pm-ne', 'Executive %', '', 'number', '0') + '</div><button class="btn primary block" data-act="pmAdd">Add member</button></div></div>';
+  };
+  SCREENS.pExtra = () => {
+    const ms = D.state.partners.members, pe = S.pe = S.pe || { amount: '', val: String(D.fundSummary().invested || ''), pays: {} };
+    const T = D.partnerTotals().inv, amt = +pe.amount || 0, res = S.peRes;
+    return ptab('Extra investment', 'New money from investors') + '<div class="page"><div class="card">' +
+      '<div class="two">' + fld('pe-amt', 'Extra amount needed (₹)', pe.amount, 'number', '50000') + fld('pe-val', 'Old total investment (₹)', pe.val, 'number') + '</div>' +
+      '<div class="note">Each investor due = his investor % ÷ ' + pnumF(T) + ' × extra amount. Write below who really paid how much (any partner can pay for any other).</div>' +
+      ms.map(m => '<div class="field"><label>' + esc(m.name) + (m.investPct > 0 ? ' · due ' + money(D.r2(m.investPct / (T || 1) * amt)) : ' · no due') + '</label><input id="pe-p-' + m.id + '" type="number" inputmode="decimal" step="any" value="' + esc(pe.pays[m.id] || '') + '" placeholder="Paid ₹"></div>').join('') +
+      '<button class="btn primary block" data-act="peCalc">Calculate</button></div>' +
+      (res ? '<div class="card"><h3>Before and after</h3>' + (res.warn.length ? res.warn.map(w => '<div class="note" style="color:#c0392b;font-weight:700">' + esc(w) + '</div>').join('') : '<div class="note">New total investment ' + money(res.newVal) + '. Everything balances.</div>') +
+        '<div style="overflow-x:auto"><table class="ptab" style="width:100%;font-size:13px;border-collapse:collapse"><tr><th align="left">Name</th><th>Before %</th><th>Due</th><th>Paid</th><th>Gain %</th><th>Cut %</th><th>After %</th><th>Value before</th><th>Value after</th></tr>' +
+        res.rows.filter(r => r.before || r.paid || r.after).map(r => '<tr style="border-top:1px solid #e5e5e5"><td>' + esc(r.name) + '</td><td align="right">' + pnumF(r.before) + '</td><td align="right">' + money(r.due) + '</td><td align="right">' + money(r.paid) + '</td><td align="right">' + pnumF(r.gain) + '</td><td align="right">' + pnumF(r.loss) + '</td><td align="right"><b>' + pnumF(r.after) + '</b></td><td align="right">' + money(r.valBefore) + '</td><td align="right">' + money(r.valAfter) + '</td></tr>').join('') + '</table></div>' +
+        '<div class="note">Value = % ÷ ' + pnumF(res.T) + ' × total investment. Someone who did not pay keeps the same value before and after.</div>' +
+        (res.ok ? '<button class="btn primary block" data-act="peApply">Save these new shares</button>' : '') + '</div>' : '') + '</div>';
+  };
+  SCREENS.pProfit = () => {
+    const pp = S.pp = S.pp || (() => { const f = D.today().slice(0, 8) + '01', t = D.today(); return { from: f, to: t, profit: String(D.dayReport(f, t).profit), re: String(D.state.partners.reinvestPct) }; })();
+    const res = S.ppRes;
+    return ptab('Profit distribution', 'Net profit, reinvestment and shares') + '<div class="page"><div class="card">' +
+      '<div class="two">' + fld('pp-from', 'From', pp.from, 'date') + fld('pp-to', 'To', pp.to, 'date') + '</div>' +
+      '<button class="btn ghost block" data-act="ppFill">Take profit from the report</button>' +
+      fld('pp-profit', 'Net profit (₹), you can change it', pp.profit, 'number') + fld('pp-re', 'Reinvestment fund (%)', pp.re, 'number') +
+      '<div class="note">Management costs are already inside the report extra costs, so they are not cut again.</div>' +
+      '<button class="btn primary block" data-act="ppCalc">Calculate</button></div>' +
+      (res ? '<div class="card"><h3>Result</h3><div class="kv"><span>Net profit</span><b>' + money(res.profit) + '</b></div><div class="kv"><span>Reinvestment (' + pnumF(res.reinvestPct) + '%)</span><b>' + money(res.reinvest) + '</b></div><div class="kv"><span>To share</span><b>' + money(res.pool) + '</b></div>' +
+        res.rows.map(r => '<div class="kv"><span>' + esc(r.name) + ' (' + pnumF(r.pct) + '%)</span><b>' + money(r.amount) + '</b></div>').join('') +
+        (D.partnerTotals().ok ? '' : '<div class="note" style="color:#c0392b;font-weight:700">Member % totals are not 100: check Members.</div>') +
+        '<div class="btns" style="margin-top:10px"><button class="btn primary" data-act="ppSave">Save in history</button></div>' +
+        '<div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="ppPdf" data-m="save">' + ic('clip') + 'Download PDF</button><button class="btn ghost" data-act="ppPdf" data-m="share">Share PDF</button></div></div>' : '') + '</div>';
+  };
+  SCREENS.pHist = () => {
+    const P = D.state.partners, l = P.history.map(h => ({ ts: h.ts, k: 'e', h })).concat(P.distributions.map(h => ({ ts: h.ts, k: 'd', h }))).sort((a, b) => b.ts - a.ts);
+    return ptab('History', 'Share changes and profit splits') + '<div class="page">' + (l.length ? l.map(e => e.k === 'e' ?
+      '<div class="card"><h3>Extra investment · ' + esc(e.h.date) + '</h3><div class="kv"><span>Extra money</span><b>' + money(e.h.amount) + '</b></div><div class="kv"><span>New total investment</span><b>' + money(e.h.newVal) + '</b></div>' + e.h.rows.filter(r => r.before !== r.after || r.paid).map(r => '<div class="kv"><span>' + esc(r.name) + ' paid ' + money(r.paid) + '</span><b>' + pnumF(r.before) + '% → ' + pnumF(r.after) + '%</b></div>').join('') + '</div>' :
+      '<div class="card"><h3>Profit split · ' + esc(e.h.date) + '</h3><div class="kv"><span>Net profit</span><b>' + money(e.h.profit) + '</b></div><div class="kv"><span>Reinvestment</span><b>' + money(e.h.reinvest) + '</b></div>' + e.h.rows.map(r => '<div class="kv"><span>' + esc(r.name) + '</span><b>' + money(r.amount) + '</b></div>').join('') + '</div>').join('') : '<div class="card"><div class="empty">Nothing saved yet</div></div>') + '</div>';
+  };
+  const peRead = () => {
+    const pe = S.pe = S.pe || { pays: {} };
+    pe.amount = $('#pe-amt').value; pe.val = $('#pe-val').value; pe.pays = {};
+    D.state.partners.members.forEach(m => { pe.pays[m.id] = $('#pe-p-' + m.id).value; });
+    return D.extraCalc(pe.amount, pe.val, pe.pays);
+  };
+  const ppRead = () => { const pp = S.pp; pp.from = $('#pp-from').value; pp.to = $('#pp-to').value; pp.profit = $('#pp-profit').value; pp.re = $('#pp-re').value; return D.distribute(pp.profit, pp.re); };
+  function ppPdfData() {
+    const r = S.ppRes, pp = S.pp, d = x => x.split('-').reverse().join('-');
+    return window.ReportPdf.custom('PROFIT DISTRIBUTION', d(pp.from) + ' to ' + d(pp.to), [
+      { title: 'Summary', cols: [['Item', 800], ['Amount', 300, 1]], rows: [['Net profit', D.money(r.profit)], ['Reinvestment fund (' + pnumF(r.reinvestPct) + '%)', D.money(r.reinvest)], { bold: 1, cells: ['To share among partners', D.money(r.pool)] }] },
+      { title: 'Share of each partner', cols: [['Partner', 700], ['Share %', 200, 1], ['Amount', 200, 1]], rows: r.rows.map(x => [x.name, pnumF(x.pct) + '%', D.money(x.amount)]).concat([{ bold: 1, cells: ['Total', '', D.money(D.r2(D.sum(r.rows.map(x => x.amount))))] }]) },
+      { note: 'Shared by each partner total % (investor % + executive %).' }
+    ], 'Profit-' + pp.from + '-to-' + pp.to);
+  }
+
   const ACT = {
     back() { if (!goBack()) tab('home'); },
     tab(el) {
@@ -2008,14 +2148,43 @@
     liveBack() { L.paying = false; closeSheet(); },
     asstMic() {
       if (window.Live.on) return liveStop();
-      if (!gemOn()) { toast('Settings-এ Gemini API key বসাও আর "Use Gemini voice" টিক দাও', 1); return go('setSec', { kind: 'gem' }); }
+      if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return go('setSec', { kind: 'gem' }); }
       liveStart();
     },
-    asstYes() {
-      const r = saveDraft();
+    async asstYes() {
+      const r = await saveDraft();
       window.Live.say(r.ok ? 'স্ক্রিনের বোতাম চাপা হয়েছে, সেভ হয়ে গেছে। এক কথায় জানাও।' : 'সেভ হয়নি: ' + r.error);
     },
     asstNo() { dropDraft(); window.Live.say('এন্ট্রিটা বাতিল করা হয়েছে।'); },
+    async trashDl(el) {
+      const e = trashList().find(x => x.file === el.dataset.id); if (!e) return;
+      try {
+        if (NATIVE) await shareFile(e.file, e.json, true, 'Deleted data');
+        else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([e.json], { type: 'application/json' })); a.download = e.file; document.body.appendChild(a); a.click(); a.remove(); }
+      } catch (er) { toast(er.message, 1); }
+    },
+    pinChange() { window.PLock.change(); },
+    pmSave() {
+      try { D.setMembers(D.state.partners.members.map(m => ({ id: m.id, name: $('#pm-n-' + m.id).value, investPct: $('#pm-i-' + m.id).value, execPct: $('#pm-e-' + m.id).value }))); toast('Saved'); draw(true); } catch (e) { toast(e.message, 1); }
+    },
+    pmAdd() { try { D.addMember({ name: $('#pm-nn').value, investPct: $('#pm-ni').value, execPct: $('#pm-ne').value }); toast('Member added'); draw(true); } catch (e) { toast(e.message, 1); } },
+    async pmDel(el) { const ok = await confirmSheet({ title: 'Remove this member?', text: 'Other members keep their own percent. Fix totals after this.', ok: 'Remove', danger: true }); if (!ok) return; D.removeMember(el.dataset.id); draw(true); },
+    peCalc() { try { S.peRes = peRead(); } catch (e) { S.peRes = null; toast(e.message, 1); } draw(true); },
+    async peApply() {
+      let c; try { c = peRead(); } catch (e) { return toast(e.message, 1); }
+      if (!c.ok) { S.peRes = c; return draw(true); }
+      const ok = await confirmSheet({ title: 'Save new shares?', text: 'Investor percents change as shown in the table. A history entry is saved.', ok: 'Save' });
+      if (!ok) return;
+      D.applyExtra(c); S.pe = null; S.peRes = null; toast('New shares saved'); draw(true);
+    },
+    ppFill() { const pp = S.pp; pp.from = $('#pp-from').value; pp.to = $('#pp-to').value; pp.re = $('#pp-re').value; pp.profit = String(D.dayReport(pp.from, pp.to).profit); S.ppRes = null; draw(true); },
+    ppCalc() { try { S.ppRes = ppRead(); } catch (e) { S.ppRes = null; toast(e.message, 1); } draw(true); },
+    ppSave() { try { const r = ppRead(); S.ppRes = r; D.saveDistribution(r, S.pp.from + ' to ' + S.pp.to); toast('Saved in history'); draw(true); } catch (e) { toast(e.message, 1); } },
+    async ppPdf(el) {
+      if (S.busy) return; S.busy = 1;
+      try { ppRead(); S.ppRes = ppRead(); await deliverPdf(ppPdfData(), el.dataset.m, 'Profit distribution'); } catch (e) { toast('Could not make PDF: ' + e.message, 1); }
+      S.busy = 0;
+    },
     lockSet() { window.Lock.setup(); },
     lockChange() { window.Lock.change(); },
     lockOff() { window.Lock.disable(); },
@@ -2338,7 +2507,7 @@
     noteAdd() { try { D.addNote($('#t-note').value); toast('শিখে নিলাম ✔'); draw(true); } catch (e) { toast(e.message, 1); } },
     noteDel(el) { D.removeNote(el.dataset.i); draw(true); },
     async devFind() { try { S.devs = await window.Live.devices(); draw(true); toast('Found ' + S.devs.mics.length + ' mics, ' + S.devs.spk.length + ' speakers'); } catch (e) { toast(e.message, 1); } },
-    devSave() { D.saveSettings({ micId: $('#d-mic').value, spkId: $('#d-spk').value, btMode: $('#d-bt').checked, allowInt: $('#d-int').checked, echoOff: $('#d-echo').checked, asstVol: +$('#d-vol').value || 1, asstSpd: +$('#d-spd').value || 1 }); toast('Saved'); },
+    devSave() { D.saveSettings({ micId: $('#d-mic').value, spkId: $('#d-spk').value, btMode: $('#d-bt').checked, allowInt: $('#d-int').checked, echoOff: $('#d-echo').checked, keepAwake: $('#d-wake').checked, idleMin: +$('#d-idle').value, asstVol: +$('#d-vol').value || 1, asstSpd: +$('#d-spd').value || 1 }); toast('Saved'); },
     setSave() {
       const v = s => $(s).value.trim();
       D.saveSettings({ name: v('#s-name') || 'My Business', tagline: v('#s-tag'), address: v('#s-addr'), phone: v('#s-phone'), email: v('#s-email'), upi: v('#s-upi'), invoicePrefix: v('#s-prefix') || 'INV-', footer: v('#s-foot'), memberPct: Math.min(Math.max(num(v('#s-mpct')), 0), 100), cardFee: Math.max(num(v('#s-cfee')), 0) });

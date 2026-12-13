@@ -28,8 +28,8 @@
       x.fillStyle = '#00552c'; x.fillRect(0, 0, W, 150); x.fillStyle = '#eec32f'; x.fillRect(0, 150, W, 6);
       text(s.name, P, 68, 40, true, '#fff', false, 700);
       text([s.address, s.phone ? 'Ph: ' + s.phone : ''].filter(Boolean).join(' · '), P, 112, 20, false, '#fff', false, 750);
-      text(kind === 'raw' ? 'RAW MATERIAL STOCK' : kind === 'product' ? 'PRODUCT STOCK' : 'SHOP REPORT', W - P, 68, 28, true, '#fff', true);
-      text(kind ? 'As on ' + day(D.today()) : day(d.from) + ' to ' + day(d.to), W - P, 112, 22, false, '#fff', true);
+      text(kind === 'custom' ? d.title : kind === 'raw' ? 'RAW MATERIAL STOCK' : kind === 'product' ? 'PRODUCT STOCK' : 'SHOP REPORT', W - P, 68, 28, true, '#fff', true);
+      text(kind === 'custom' ? d.sub : kind ? 'As on ' + day(D.today()) : day(d.from) + ' to ' + day(d.to), W - P, 112, 22, false, '#fff', true);
       y = 210;
     }
     /* cols: [label, width, right?] */
@@ -57,7 +57,9 @@
     page();
     const qf = n => D.qtyFmt(n);
     const time = ts => ts ? new Date(ts).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }) : '';
-    if (kind === 'raw') {
+    if (kind === 'custom') {
+      d.blocks.forEach(b => { if (b.note) { text(b.note, P, y + 10, 19, !!b.bold, b.color || '#555', false, 1100); y += 36; } else table(b.title, b.cols, b.rows); });
+    } else if (kind === 'raw') {
       const rows = d.raw.map(i => [i.name, i.kind === 'raw' ? 'Raw material' : 'Packaging / sticker', qf(i.stock) + ' ' + i.unit, money(i.cost), money(i.worth)]);
       table('Raw material, packaging and stickers', [['Name', 400], ['Type', 220], ['In stock', 180, 1], ['Cost each', 150, 1], ['Worth', 150, 1]], rows.concat([{ bold: 1, cells: ['Total worth', '', '', '', money(D.r2(D.sum(d.raw.map(i => i.worth))))] }]));
     } else if (kind === 'product') {
@@ -94,5 +96,9 @@
     const label = kind === 'raw' ? 'Raw-Material-Stock-' + D0().today() : kind === 'product' ? 'Product-Stock-' + D0().today() : 'Report-' + d.from + '-to-' + d.to;
     return { bytes: root.makePdf(jp, (kind ? 'Stock ' : 'Report ') + d.from + ' to ' + d.to), pages: jp.length, name: 'ECOLaver-' + label + '.pdf', from: d.from, to: d.to };
   }
-  root.ReportPdf = { make, data };
+  function custom(title, sub, blocks, fname) {
+    const jp = draw({ title, sub, blocks }, 'custom').map(p => { const bin = atob(p.toDataURL('image/jpeg', 0.92).split(',')[1]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return { w: p.width, h: p.height, jpeg: u }; });
+    return { bytes: root.makePdf(jp, title), pages: jp.length, name: 'ECOLaver-' + fname + '.pdf' };
+  }
+  root.ReportPdf = { make, data, custom };
 })(window);

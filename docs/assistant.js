@@ -395,6 +395,7 @@
   function prepare(name, args) {
     const d = DRAFT[name](args || {});
     DB().dryRun(d.commit);
+    if (/^draft_(cancel_bill|delete_|undo_packing)/.test(name)) d.danger = true; // needs the PIN on screen
     return d;
   }
   const look = (name, args) => READ[name](args || {});

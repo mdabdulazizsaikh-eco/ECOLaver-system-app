@@ -1,8 +1,8 @@
-/* Gemini Live: one open line to Gemini. The microphone stays on, Gemini talks with its own voice,
+/* Voice line: one open line to Voice service. The microphone stays on, Voice service talks with its own voice,
    and you can talk over it. No phone recogniser (so no beep) and no phone voice. */
 (function (root) {
   'use strict';
-  /* Library voices like Tavi work only on Gemini 4 Live. The 30 basic voices also work on 3.8 Live, so only
+  /* Library voices like Tavi work only on Voice service 4 Live. The 30 basic voices also work on 3.8 Live, so only
      those may fall back. A chosen voice is never swapped for another one. */
   const BASIC = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'];
   const modelsFor = name => BASIC.includes(name) ? ['gemini-4-live', 'gemini-3.8-live'] : ['gemini-4-live'];
@@ -61,7 +61,7 @@
     s.out.connect(s.comp); s.comp.connect(s.ac.destination);
     s.node = s.ac.createScriptProcessor(2048, 1, 1);
     /* near-voice gate: the owner's voice, close to the mic, is much louder than the shop around him.
-       Quiet sounds (far voices, music, traffic) are replaced by silence before they reach Gemini. */
+       Quiet sounds (far voices, music, traffic) are replaced by silence before they reach Voice service. */
     const g = { floor: 0.004, voice: 0, open: 0, pre: [], run: 0 };
     s.node.onaudioprocess = e => {
       e.outputBuffer.getChannelData(0).fill(0);
@@ -116,7 +116,7 @@
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         sessionResumption: s.handle ? { handle: s.handle } : {},
-        /* Gemini's own speech detection: less eager to treat outside noise as a voice (dropped automatically if this model refuses it) */
+        /* Voice service's own speech detection: less eager to treat outside noise as a voice (dropped automatically if this model refuses it) */
         ...(s.noVad ? {} : { realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', prefixPaddingMs: 200, silenceDurationMs: 800 } } })
       }
     });
@@ -131,7 +131,7 @@
         return;
       }
       if (m.sessionResumptionUpdate && m.sessionResumptionUpdate.newHandle) s.handle = m.sessionResumptionUpdate.newHandle;
-      if (m.goAway) { note(s, 'goAway: Gemini asked to reconnect'); s.retries++; ws.close(); connect(s); return; }
+      if (m.goAway) { note(s, 'goAway: Voice service asked to reconnect'); s.retries++; ws.close(); connect(s); return; }
       if (m.toolCall) runTools(s, m.toolCall.functionCalls || []);
       const c = m.serverContent;
       if (!c) return;
@@ -148,7 +148,7 @@
       if (!setupDone && !s.noVad) { s.noVad = true; connect(s); return; } // maybe the noise setting was refused: try once without it
       if (!setupDone && s.model < s.models.length - 1) { s.model++; s.handle = ''; connect(s); return; }
       if (setupDone && s.retries < 3) { s.retries++; connect(s); return; }
-      fail(s, 'Gemini Live (' + s.models[s.model] + ', voice ' + s.o.voice + ') closed: ' + (ev.reason || ('code ' + ev.code)));
+      fail(s, 'Voice line (voice ' + s.o.voice + ') closed: ' + (ev.reason || ('code ' + ev.code)));
     };
   }
 
@@ -185,13 +185,13 @@
     node.onended = () => { s.playing = s.playing.filter(x => x !== node); };
   }
 
-  /* you started talking: stop what Gemini was saying */
+  /* you started talking: stop what Voice service was saying */
   function hush(s) {
     s.playing.splice(0).forEach(n => { try { n.stop(); } catch (e) { } });
     s.at = 0;
   }
 
-  /* tell Gemini something that happened on the screen */
+  /* tell Voice service something that happened on the screen */
   function say(text) {
     if (!cur) return;
     if (cur.ready) send(cur, { realtimeInput: { text } });

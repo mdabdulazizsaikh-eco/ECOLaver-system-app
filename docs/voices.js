@@ -1,4 +1,4 @@
-/* All female Gemini voices: the 14 basic ones always, plus the library ones fetched with the shop's key. */
+/* All female Assistant voices: the 14 basic ones always, plus the library ones fetched with the shop's key. */
 (function (root) {
   'use strict';
   const URL0 = 'https://generativelanguage.googleapis.com/v1beta/voices';
@@ -17,7 +17,7 @@
     let token = '';
     for (let page = 0; page < 6; page++) {
       const r = await fetch(URL0 + '?type=prebuilt&gender=female&page_size=1000' + (token ? '&page_token=' + encodeURIComponent(token) : ''), { headers: { 'x-goog-api-key': key } });
-      if (!r.ok) throw new Error('Gemini ' + r.status);
+      if (!r.ok) throw new Error('Voice service ' + r.status);
       const j = await r.json();
       (j.voices || []).forEach(v => { if (v.id && !BASIC.some(b => b.id === v.id)) out.push(tidy(v)); });
       token = j.next_page_token || j.nextPageToken || '';

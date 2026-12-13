@@ -277,7 +277,7 @@
     return { line, groupId: g ? g.id : it.id };
   }
 
-  /* used by Gemini Live: it already knows the exact item name */
+  /* used by Voice line: it already knows the exact item name */
   function lineByName(name, size, count, items) {
     const key = nameWords(name).join(' ');
     const g = groups(items, {}).find(x => N(x.name) === N(name)) || groups(items, {}).find(x => x.words.join(' ') === key);
