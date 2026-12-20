@@ -5,7 +5,8 @@
   const AWAY = 60000;
   const LS = root.localStorage;
   /* one lock for the whole app and a second, separate one for Partners & Profit */
-  function make(KEY, main) {
+  function make(KEY, main, LEN) {
+  LEN = LEN || 4;
   let el = null, entry = '', step = null, leftAt = 0;
 
   const read = () => { try { return JSON.parse(LS.getItem(KEY)) || null; } catch (e) { return null; } };
@@ -79,17 +80,18 @@
   function lockNow() {
     if (!isOn()) return;
     if (root.onAppLock) root.onAppLock();
-    show({ title: '🔒 PIN দাও', note: '', len: 4, forgot: true, done: async c => { if (await check(c, 'hash')) unlock(); } });
+    show({ title: '🔒 PIN দাও', note: '', len: LEN, forgot: true, done: async c => { if (await check(c, 'hash')) unlock(); } });
   }
   function recover() {
     show({ title: 'রিকভারি কোড', note: 'PIN বসানোর সময় যে ৮ সংখ্যার কোড লিখে রেখেছিলে', len: 8, done: async c => { if (await check(c, 'rhash')) newPin(false); } });
   }
   function newPin(canCancel, onCancel) {
-    show({ title: 'নতুন PIN', note: '৪ সংখ্যা দাও', len: 4, cancel: canCancel, onCancel, done: async first => {
-      show({ title: 'আবার দাও', note: 'একই PIN আর একবার', len: 4, cancel: canCancel, onCancel, done: async again => {
+    show({ title: 'নতুন PIN', note: (LEN === 6 ? '৬' : '৪') + ' সংখ্যা দাও', len: LEN, cancel: canCancel, onCancel, done: async first => {
+      show({ title: 'আবার দাও', note: 'একই PIN আর একবার', len: LEN, cancel: canCancel, onCancel, done: async again => {
         if (again !== first) { newPin(canCancel, onCancel); return msg('দুটো মেলেনি, আবার দাও'); }
         const salt = hex(rand(16)), code = Array.from(rand(8), b => b % 10).join('');
         const v = { salt, hash: await scramble(first, salt), rhash: await scramble(code, salt), fails: 0, until: 0 };
+        if (LEN === 6) { write(v); unlock(); if (Lock.onChange) Lock.onChange(); return; } // staff PIN: the owner can always set a new one, no recovery code
         show({ title: 'রিকভারি কোড', note: 'PIN ভুলে গেলে এটা লাগবে। কাগজে লিখে রাখো, আর দেখানো হবে না।', code, done: () => {
           write(v); unlock();
           if (Lock.onChange) Lock.onChange();
@@ -98,13 +100,13 @@
     } });
   }
   function askOld(then) {
-    show({ title: 'এখনকার PIN', note: '', len: 4, cancel: true, done: async c => { if (await check(c, 'hash')) then(); } });
+    show({ title: 'এখনকার PIN', note: '', len: LEN, cancel: true, done: async c => { if (await check(c, 'hash')) then(); } });
   }
 
   /* asks the PIN once; true if right, false if cancelled. When no PIN is set yet it asks to make one first. */
   function ask(title, note) {
     return new Promise(res => {
-      const go = () => show({ title: title || 'PIN দাও', note: note || '', len: 4, cancel: true, onCancel: () => res(false), done: async c => { if (await check(c, 'hash')) { close(); res(true); } } });
+      const go = () => show({ title: title || 'PIN দাও', note: note || '', len: LEN, cancel: true, onCancel: () => res(false), done: async c => { if (await check(c, 'hash')) { close(); res(true); } } });
       if (!isOn()) {
         const prev = Lock.onChange; Lock.onChange = () => { Lock.onChange = prev; if (prev) prev(); res(true); };
         newPin(true, () => res(false));
@@ -114,6 +116,7 @@
 
   const Lock = {
     isOn, lockNow, ask,
+    fresh: () => newPin(true),
     locked: () => !!el,
     setup: () => { if (!isOn()) newPin(true); },
     change: () => askOld(() => newPin(true)),
@@ -132,4 +135,5 @@
   }
   root.Lock = make('ecolaver_lock', true);
   root.PLock = make('ecolaver_plock', false);
+  root.SLock = make('ecolaver_slock', false, 6); // counter staff PIN (6 digits), only for customer mode
 })(window);
