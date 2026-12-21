@@ -46,7 +46,7 @@
     return {
       v: 2,
       settings: {
-        name: 'ECOLaver', tagline: 'Choose nature, live better', address: '', phone: '', email: '',
+        name: 'ECOLaver', tagline: 'Choose your natural class', address: '', phone: '', email: '',
         upi: '', logo: '', invoicePrefix: 'EL-', footer: 'Thank you for choosing nature!', lowDefault: 5, memberPct: 5, cardFee: 599, asstNotes: []
       },
       items: [], customers: [], vendors: [], purchases: [], batches: [], invoices: [], orders: [], vorders: [], adjustments: [],
@@ -67,6 +67,7 @@
     state.settings = Object.assign(f.settings, d.settings || {});
     state.counters = Object.assign(f.counters, d.counters || {});
     if (!Array.isArray(state.settings.asstNotes)) state.settings.asstNotes = [];
+    if (/^\s*choose nature,?\s*live better\.?\s*$/i.test(state.settings.tagline || '')) state.settings.tagline = 'Choose your natural class'; // new tagline replaces the old one everywhere
     if (!(state.heads || []).some(h => nk(h.name) === 'labour')) state.heads.push({ id: 'h_labour', name: 'Labour', extra: true }); // old data gets the new head
     if (!state.partners || !Array.isArray(state.partners.members)) state.partners = f.partners;
     state.partners.history = state.partners.history || []; state.partners.distributions = state.partners.distributions || [];
@@ -996,6 +997,7 @@
     const s = state.settings, keep = { investors: state.investors, deposits: state.deposits, spends: state.spends, heads: state.heads };
     state = fresh();
     if (keepSettings !== false) state.settings = Object.assign(state.settings, s);
+    if (/^\s*choose nature,?\s*live better\.?\s*$/i.test(state.settings.tagline || '')) state.settings.tagline = 'Choose your natural class';
     Object.assign(state, keep); // the investor notebook is never wiped by "delete business data"
     if (keepSettings === false) { state.investors = []; state.deposits = []; state.spends = []; state.heads = fresh().heads; }
     save();
