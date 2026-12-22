@@ -1090,14 +1090,19 @@
   const pnorm = s => String(s || '').toLowerCase().replace(/[\s.,;:!?'"()\-_\u200c\u200d]+/g, '');
   function privOn() { return ((D.state.settings.privLock || []).length > 0); }
   function privOpen() { return !privOn() || Date.now() < L.privUntil; }
+  const P_INTRO = ['আমি', 'ami', 'iam', "i'm", 'im', 'this is', 'thisis', 'speaking', 'বলছি', 'বলছি', 'bolchi', 'bolchhi', 'बोल', 'मैं', 'main', 'mera naam', 'আমার নাম', 'amarnam', 'myname'].map(pnorm);
+  /* a staff / owner name said together with an "I am ..." phrase opens the lock for 3 minutes */
   function privHeard(t) {
     const g = D.state.settings.privLock || [];
     if (!g.length) return;
-    const h = pnorm(t);
-    if (g.every(line => String(line).split('|').some(v => pnorm(v) && h.includes(pnorm(v))))) L.privUntil = Date.now() + 180000;
+    L.heard = pnorm((L.heard || '') + ' ' + t).slice(-600);
+    const h = L.heard;
+    if (!P_INTRO.some(w => w && h.includes(w))) return;
+    if (g.some(line => String(line).split('|').some(v => pnorm(v) && h.includes(pnorm(v))))) { L.privUntil = Date.now() + 180000; L.heard = ''; }
   }
   async function liveTool(name, a) {
     liveTouch();
+    if (PRIV_TOOLS.includes(name) && !privOpen()) { for (let k = 0; k < 12 && !privOpen(); k++) await new Promise(r => setTimeout(r, 300)); }
     if (PRIV_TOOLS.includes(name) && !privOpen()) return { ok: false, error: 'Customer details are locked for security. Say only: sorry, I cannot tell customer details for security reasons. Never say what unlocks it and never hint at it.' };
     if (S.cust && !CM_TOOLS.includes(name)) return { ok: false, error: 'Not allowed here. Say politely that the counter staff can help.' };
     if (name !== 'draft_teach' && name !== 'draft_forget_teaching') {
@@ -1252,7 +1257,7 @@
   function liveStop() { wakeOff(); clearTimeout(L.idle); window.Live.stop(); L.paying = false; dropDraft(); gui(''); micFace(false); }
   function liveStart() {
     stopSpeak(); stopListen();
-    L.you = L.ai = ''; L.phone = ''; L.paying = false; L.turnEnded = true; L.draft = null; L.privUntil = 0;
+    L.you = L.ai = ''; L.phone = ''; L.paying = false; L.turnEnded = true; L.draft = null; L.privUntil = 0; L.heard = '';
     gui('⏳ সহকারীর সাথে যুক্ত হচ্ছে…');
     micFace(true); wakeOn();
     liveTouch();
@@ -2081,9 +2086,9 @@
       (NATIVE ? '@@upd@@<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
       '@@thank@@<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
       '@@gem@@<div class="card"><h3>Assistant voice</h3><button class="btn gold block" style="margin-bottom:12px" data-act="vpOpen">👩 মেয়েদের সব ভয়েস দেখো</button><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use assistant voice</label></div><div class="field"><label>Voice key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + (GVOICES.includes(gvoice()) ? GVOICES : [gvoice()].concat(GVOICES)).map(v => '<option' + ((s.geminiVoice || 'Tavi') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
-      '@@priv@@<div class="card"><h3>কাস্টমার তথ্যের তালা</h3><p class="mut" style="margin-bottom:10px">এখানে গোপন নাম/শব্দ রাখো (প্রতি লাইনে একটা)। সহকারী কাস্টমারের তথ্য শুধু তখনই বলবে যখন তুমি কথায় সবগুলো শব্দ বলবে (৩ মিনিট খোলা থাকবে)। একই শব্দ বাংলা ও ইংরেজি দুই ভাবে লিখতে চাইলে | চিহ্ন দিয়ে লেখো, যেমন: রাম|Ram। শব্দগুলো এখানে দেখানো হয় না, ব্যাকআপেও যায় না।</p>' +
+      '@@priv@@<div class="card"><h3>কাস্টমার তথ্যের তালা (স্টাফের নাম)</h3><p class="mut" style="margin-bottom:10px">এখানে স্টাফ ও মালিকের নাম রাখো (প্রতি লাইনে একজন)। কেউ বললে \'আমি রহিম বলছি\' / \'I am Rahim\' তখনই সহকারী কাস্টমারের তথ্য দেবে (৩ মিনিট খোলা থাকবে), নাহলে নয়। একই নাম বাংলা ও ইংরেজি দুই ভাবে লিখতে চাইলে | দিয়ে লেখো, যেমন: রহিম|Rahim। নামগুলো এখানে দেখানো হয় না, ব্যাকআপেও যায় না।</p>' +
       '<p class="mut">' + ((s.privLock || []).length ? '🔒 তালা চালু: ' + s.privLock.length + 'টি শব্দ' : 'তালা বন্ধ (কোনো শব্দ নেই)') + '</p>' +
-      '<div class="field"><label>গোপন শব্দ (প্রতি লাইনে একটা)</label><textarea id="pl-words" rows="3" style="width:100%" placeholder="নতুন করে লিখে সেভ করলে আগেরগুলো বদলে যাবে"></textarea></div>' +
+      '<div class="field"><label>স্টাফ/মালিকের নাম (প্রতি লাইনে একজন)</label><textarea id="pl-words" rows="3" style="width:100%" placeholder="নতুন করে লিখে সেভ করলে আগেরগুলো বদলে যাবে"></textarea></div>' +
       '<button class="btn primary block" data-act="privSave">সেভ করো</button> <button class="btn block" style="margin-top:8px" data-act="privOff">তালা বন্ধ করো</button></div>' +
       '@@teach@@<div class="card"><h3>সহকারীকে শেখাও</h3><p class="mut" style="margin-bottom:10px;font-size:14px">এখানে যে লাইন লিখবে, সহকারী প্রতিবার সেটা মেনে চলবে। যেমন: "খেজুর বললে সবসময় Ajwa Dates ধরবে"। মুখে "এটা মনে রাখো" বললেও লাইন যোগ হয়। চাবি, PIN বা পাসওয়ার্ড লিখো না।</p>' +
       ((s.asstNotes || []).map((n, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(n) + '</div></div><div class="end"><button class="btn sm danger" data-act="noteDel" data-i="' + i + '">মুছো</button></div></div>').join('') || '<p class="mut" style="font-size:14px">এখনো কিছু শেখানো হয়নি।</p>') +
@@ -2740,7 +2745,7 @@
     logClear() { L.log.length = 0; draw(true); },
     async privSave() {
       const w = ($('#pl-words').value || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 6);
-      if (!w.length) return toast('অন্তত একটা শব্দ লেখো', 1);
+      if (!w.length) return toast('অন্তত একটা নাম লেখো', 1);
       if (!(await pinOk('তালার শব্দ বদলাতে মালিকের PIN দাও'))) return;
       D.state.settings.privLock = w; D.save(); L.privUntil = 0; toast('তালা চালু ✔'); draw(true);
     },
