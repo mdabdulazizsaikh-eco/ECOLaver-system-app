@@ -861,15 +861,16 @@
   /* the Gemini key never goes into a backup file */
   function exportJSON() {
     const settings = Object.assign({}, state.settings);
-    delete settings.geminiKey;
+    delete settings.geminiKey; delete settings.privLock;
     return JSON.stringify(Object.assign({}, state, { settings }), null, 1);
   }
   function importJSON(text) {
     const d = JSON.parse(text);
     if (!d || !Array.isArray(d.items) || !d.settings) throw new Error('This is not an ECOLaver backup file');
     if (d.v !== 2) throw new Error('This backup is from an old version of the app and cannot be used');
-    const key = state.settings.geminiKey;
+    const key = state.settings.geminiKey, pl = state.settings.privLock;
     adopt(d);
+    if (pl) state.settings.privLock = pl;
     if (key) state.settings.geminiKey = key; // keep the key already on this phone
     save();
   }
@@ -1017,7 +1018,7 @@
         try {
           const rec = { name, at: new Date().toISOString(), date: today(), records: {}, label: '' };
           if (name === 'resetAll' || name === 'importJSON') {
-            const b = JSON.parse(JSON.stringify(before)); if (b.settings) delete b.settings.geminiKey;
+            const b = JSON.parse(JSON.stringify(before)); if (b.settings) { delete b.settings.geminiKey; delete b.settings.privLock; }
             rec.full = b; rec.label = name === 'resetAll' ? 'all-data' : 'before-restore';
           } else {
             Object.keys(before).forEach(k => {
