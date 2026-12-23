@@ -20,6 +20,19 @@
     return hex(new Uint8Array(bits));
   }
 
+  /* fingerprint: an extra, quicker way in. The PIN pad is always there too and PINs are never removed. */
+  const BIO = 'ecolaver_bio';
+  const bioPlug = () => (root.Capacitor && root.Capacitor.Plugins && root.Capacitor.Plugins.Biometric) || null;
+  const bioOn = () => LS.getItem(BIO) === '1' && !!bioPlug();
+  function bioTry(s) {
+    const p = bioPlug();
+    if (!bioOn() || !p || !s || !s.bioOk || s.bioBusy) return;
+    s.bioBusy = true;
+    p.verify({ title: 'আঙুলের ছাপ দাও', sub: s.title ? String(s.title).replace(/<[^>]*>/g, '') : '', neg: 'PIN দিয়ে খোলো' })
+      .then(() => { s.bioBusy = false; if (step === s) s.bioOk(); })
+      .catch(() => { s.bioBusy = false; });
+  }
+
   function cover(on) {
     ['view', 'nav'].forEach(id => { const e = document.getElementById(id); if (e) e.inert = on; });
     if (on && document.activeElement) document.activeElement.blur();
@@ -34,7 +47,7 @@
     el.innerHTML = '<h2>' + s.title + '</h2><p class="msg">' + (s.note || '') + '</p>' +
       (s.code ? '<div class="code">' + s.code + '</div><button class="go" data-k="done">লিখে রেখেছি ✔</button>' :
         '<div class="dots"></div><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, 'OK'].map(k => '<button data-k="' + k + '"' + (k === 'OK' ? ' class="ok"' : '') + '>' + k + '</button>').join('') + '</div>' +
-        (s.forgot ? '<button class="link" data-k="forgot">PIN ভুলে গেছি</button>' : '') + (s.cancel ? '<button class="link" data-k="cancel">বাতিল</button>' : ''));
+        (s.bioOk && bioOn() ? '<button class="link" data-k="bio">👆 আঙুলের ছাপ দিয়ে</button>' : '') + (s.forgot ? '<button class="link" data-k="forgot">PIN ভুলে গেছি</button>' : '') + (s.cancel ? '<button class="link" data-k="cancel">বাতিল</button>' : ''));
   }
   const msg = t => { const m = el && el.querySelector('.msg'); if (m) m.textContent = t; };
   const dots = () => { const d = el && el.querySelector('.dots'); if (d) d.textContent = '●'.repeat(entry.length); };
@@ -45,6 +58,7 @@
     const k = b.dataset.k, s = step;
     if (k === 'cancel') { const c = s.onCancel; close(); if (c) c(); return; }
     if (k === 'done') return s.done();
+    if (k === 'bio') return bioTry(s);
     if (k === 'forgot') return recover();
     if (k === '⌫') { entry = entry.slice(0, -1); return dots(); }
     if (k !== 'OK') {
@@ -80,7 +94,8 @@
   function lockNow() {
     if (!isOn()) return;
     if (root.onAppLock) root.onAppLock();
-    show({ title: '🔒 PIN দাও', note: '', len: LEN, forgot: true, done: async c => { if (await check(c, 'hash')) unlock(); } });
+    const s = { title: '🔒 PIN দাও', note: '', len: LEN, forgot: true, bioOk: unlock, done: async c => { if (await check(c, 'hash')) unlock(); } };
+    show(s); bioTry(s);
   }
   function recover() {
     show({ title: 'রিকভারি কোড', note: 'PIN বসানোর সময় যে ৮ সংখ্যার কোড লিখে রেখেছিলে', len: 8, done: async c => { if (await check(c, 'rhash')) newPin(false); } });
@@ -100,13 +115,14 @@
     } });
   }
   function askOld(then) {
-    show({ title: 'এখনকার PIN', note: '', len: LEN, cancel: true, done: async c => { if (await check(c, 'hash')) then(); } });
+    const s = { title: 'এখনকার PIN', note: '', len: LEN, cancel: true, bioOk: then, done: async c => { if (await check(c, 'hash')) then(); } };
+    show(s); bioTry(s);
   }
 
   /* asks the PIN once; true if right, false if cancelled. When no PIN is set yet it asks to make one first. */
   function ask(title, note) {
     return new Promise(res => {
-      const go = () => show({ title: title || 'PIN দাও', note: note || '', len: LEN, cancel: true, onCancel: () => res(false), done: async c => { if (await check(c, 'hash')) { close(); res(true); } } });
+      const go = () => { const s = { title: title || 'PIN দাও', note: note || '', len: LEN, cancel: true, onCancel: () => res(false), bioOk: () => { close(); res(true); }, done: async c => { if (await check(c, 'hash')) { close(); res(true); } } }; show(s); bioTry(s); };
       if (!isOn()) {
         const prev = Lock.onChange; Lock.onChange = () => { Lock.onChange = prev; if (prev) prev(); res(true); };
         newPin(true, () => res(false));
@@ -121,7 +137,14 @@
     setup: () => { if (!isOn()) newPin(true); },
     change: () => askOld(() => newPin(true)),
     disable: () => askOld(() => { LS.removeItem(KEY); close(); if (Lock.onChange) Lock.onChange(); }),
-    onChange: null
+    onChange: null,
+    bio: {
+      isOn: () => LS.getItem(BIO) === '1',
+      supported: () => { const p = bioPlug(); return p ? p.available().then(r => !!(r && r.ok)).catch(() => false) : Promise.resolve(false); },
+      /* turning on needs one real fingerprint now, so we know it works */
+      enable: () => { const p = bioPlug(); if (!p) return Promise.reject(new Error('ফিঙ্গারপ্রিন্ট শুধু অ্যাপে চলে')); return p.verify({ title: 'ছাপ চালু করতে আঙুল দাও', sub: '', neg: 'বাতিল' }).then(() => LS.setItem(BIO, '1')); },
+      disable: () => LS.removeItem(BIO)
+    }
   };
   if (main) {
     document.addEventListener('visibilitychange', () => {

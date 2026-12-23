@@ -2115,7 +2115,8 @@
       '<p class="mut" style="font-size:13px;margin:8px 0">Used: ' + cmDocChars().toLocaleString('en-IN') + ' of ' + CM_DOC_MAX.toLocaleString('en-IN') + ' letters</p>' +
       '<input type="file" id="cmPdf" accept="application/pdf" style="display:none"><button class="btn gold block" data-act="cmDocAdd">📄 Add a PDF</button><p class="mut" id="cm-prog" style="font-size:13px;margin-top:6px"></p></div>' +
       '@@lock@@<div class="card"><h3>App lock (PIN)</h3><p class="mut" style="margin-bottom:12px;font-size:14px">' + (window.Lock.isOn() ? 'PIN চালু আছে। অ্যাপ খুললে, বা এক মিনিটের বেশি বাইরে থাকলে PIN চাইবে।' : '৪ সংখ্যার PIN বসালে অন্য কেউ অ্যাপ খুলতে পারবে না।') + '</p>' +
-      (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">এখনই লক</button><button class="btn" data-act="lockChange">PIN বদলাও</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">লক বন্ধ করো</button>' : '<button class="btn primary block" data-act="lockSet">PIN বসাও</button>') + '</div>' +
+      (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">এখনই লক</button><button class="btn" data-act="lockChange">PIN বদলাও</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">লক বন্ধ করো</button>' : '<button class="btn primary block" data-act="lockSet">PIN বসাও</button>') +
+      (NATIVE ? '<div class="btns" style="margin-top:12px"><button class="btn ' + (window.Lock.bio.isOn() ? 'ghost' : 'gold') + '" data-act="bioToggle">' + (window.Lock.bio.isOn() ? '👆 আঙুলের ছাপ বন্ধ করো' : '👆 আঙুলের ছাপ চালু করো') + '</button></div><p class="mut" style="font-size:13px;margin-top:6px">ছাপ চালু থাকলে PIN-এর জায়গায় আঙুলের ছাপ চাইবে (মালিকের PIN, স্টাফের PIN সব জায়গায়)। PIN সবসময় থাকবে, ছাপ না মিললে PIN দেওয়া যাবে। ফোনে যার ছাপ সেভ করা আছে সে-ই ঢুকতে পারবে।</p>' : '') + '</div>' +
       '@@backup@@<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
       '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
       '@@danger@@<div class="card"><h3>Danger zone</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Testing is over? Clear everything and start fresh.</p><button class="btn danger block" data-act="resetAll">Delete all business data</button><button class="btn ghost block" style="margin-top:8px" data-act="resetAll" data-full="1">Delete everything (including company details)</button></div></div>';
@@ -2371,6 +2372,15 @@
       S.busy = 0;
     },
     lockSet() { window.Lock.setup(); },
+    async bioToggle() {
+      const L = window.Lock;
+      if (L.bio.isOn()) { if (!(await pinOk('ছাপ বন্ধ করতে মালিকের PIN দাও'))) return; L.bio.disable(); toast('ছাপ বন্ধ'); return draw(true); }
+      if (!L.isOn()) return toast('আগে PIN বসাও', 1);
+      if (!(await L.bio.supported())) return toast('এই ফোনে ফিঙ্গারপ্রিন্ট চালু নেই। ফোনের Settings-এ আঙুলের ছাপ সেভ করো।', 1);
+      if (!(await pinOk('ছাপ চালু করতে মালিকের PIN দাও'))) return;
+      try { await L.bio.enable(); toast('ছাপ চালু ✔'); } catch (e) { toast('ছাপ চালু হয়নি', 1); }
+      draw(true);
+    },
     lockChange() { window.Lock.change(); },
     lockOff() { window.Lock.disable(); },
     lockNow() { window.Lock.lockNow(); },

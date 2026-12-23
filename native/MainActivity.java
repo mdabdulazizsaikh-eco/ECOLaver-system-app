@@ -4,7 +4,11 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.os.Handler;
 import android.os.Looper;
 import android.speech.RecognitionListener;
@@ -28,7 +32,70 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(StorageAccessPlugin.class);
         registerPlugin(VoicePlugin.class);
+        registerPlugin(BiometricPlugin.class);
         super.onCreate(savedInstanceState);
+    }
+
+    /* fingerprint: the phone's own fingerprint screen. It only answers yes or no; the app keeps its PIN as the other way in. */
+    @CapacitorPlugin(name = "Biometric")
+    public static class BiometricPlugin extends Plugin {
+        private CancellationSignal cancel;
+
+        @PluginMethod
+        public void available(PluginCall call) {
+            boolean ok = false;
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    BiometricManager bm = getContext().getSystemService(BiometricManager.class);
+                    ok = bm != null && bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS;
+                }
+            } catch (Exception e) {
+                ok = false;
+            }
+            JSObject o = new JSObject();
+            o.put("ok", ok);
+            call.resolve(o);
+        }
+
+        @PluginMethod
+        public void verify(final PluginCall call) {
+            if (Build.VERSION.SDK_INT < 30) {
+                call.reject("Fingerprint is not supported on this phone");
+                return;
+            }
+            final String title = call.getString("title", "আঙুলের ছাপ দাও");
+            final String sub = call.getString("sub", "");
+            final String neg = call.getString("neg", "PIN দিয়ে খোলো");
+            getActivity().runOnUiThread(() -> {
+                try {
+                    if (cancel != null) cancel.cancel();
+                    cancel = new CancellationSignal();
+                    final boolean[] done = { false };
+                    BiometricPrompt.Builder b = new BiometricPrompt.Builder(getContext())
+                            .setTitle(title)
+                            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                            .setNegativeButton(neg, getContext().getMainExecutor(), (d, w) -> {
+                                if (!done[0]) { done[0] = true; call.reject("cancel"); }
+                            });
+                    if (sub.length() > 0) b.setSubtitle(sub);
+                    b.build().authenticate(cancel, getContext().getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                        @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            if (!done[0]) { done[0] = true; call.resolve(); }
+                        }
+                        @Override public void onAuthenticationError(int code, CharSequence msg) {
+                            if (!done[0]) { done[0] = true; call.reject("cancel"); }
+                        }
+                    });
+                } catch (Exception e) {
+                    call.reject("cancel");
+                }
+            });
+        }
+
+        @Override
+        protected void handleOnPause() {
+            if (cancel != null) cancel.cancel();
+        }
     }
 
     /* voice billing: speech-to-text inside the app and the phone's text-to-speech */
