@@ -24,10 +24,14 @@
     { name: 'fund_report', description: 'Investors, money put in and shop expenses.' },
     { name: 'open_screen', description: 'Show a screen of the app.', parameters: OBJ({ screen: STR('home, stock, bill, bills, people, reports, orders, pack, buy, purchases, fund, cards, settings or more') }, ['screen']) },
 
-    { name: 'draft_purchase', description: 'Prepare a stock purchase (goods bought and added to stock). Saves nothing yet.', parameters: OBJ({
-      vendor: STR('Vendor name; empty if bought from the market with cash'),
-      lines: LIST({ type: STR('raw (goods) or packaging (empty packets)'), name: STR('Goods name. For packaging: the goods it is for'), qty: NUM('Quantity bought'), unit: STR('kg, g, litre, ml or pcs'), total: NUM('Total price of this line'), rate: NUM('Price per one unit, if the total was not said'), pack_size: NUM('Packaging only: size of one packet'), pack_size_unit: STR('Packaging only: g, kg, ml or litre') }, ['name', 'qty']),
-      paid: NUM('Money paid now. Needed when a vendor is named.'), extra_cost: NUM('Transport or other extra cost'), method: STR('Cash or UPI') }, ['lines']) },
+    { name: 'draft_purchase', description: 'Prepare a stock purchase (goods bought and added to stock). Call it ONLY after you asked, one by one and in this order: raw material or packaging; name; quantity and unit; price (per unit or total); for packaging also the goods it is for, the packet name and the packet size; whether anything else was bought; where it was bought (vendor name or market); whether there were extra costs (transport, food...); how much was paid and by cash or UPI. Never guess an answer. Saves nothing yet.', parameters: OBJ({
+      vendor: STR('Vendor name. Leave empty only when from_market is true.'),
+      from_market: BOOL('true when it was bought from the market with cash and no vendor'),
+      lines: LIST({ type: STR('raw (goods) or packaging (empty packets)'), name: STR('Goods name. For packaging: the goods it is for'), qty: NUM('Quantity bought'), unit: STR('kg, g, litre, ml or pcs'), total: NUM('Total price of this line'), rate: NUM('Price per one unit, if the total was not said'), pack_size: NUM('Packaging only: size of one packet'), pack_size_unit: STR('Packaging only: g, kg, ml or litre'), pname: STR('Packaging only: packet name, for example Pouch, Label, Box, Bottle, Jar') }, ['type', 'name', 'qty']),
+      nothing_more_bought: BOOL('true only after the shopkeeper said nothing else was bought'),
+      extras: LIST({ label: STR('What the cost was for, for example Transport'), amount: NUM('Amount in rupees') }, ['label', 'amount']),
+      no_extra_cost: BOOL('true only when the shopkeeper said there were no extra costs'),
+      paid: NUM('Money paid to the seller now'), method: STR('Cash or UPI, as the shopkeeper said') }, ['lines', 'nothing_more_bought', 'paid', 'method']) },
     { name: 'draft_new_item', description: 'Prepare a new item in the stock list, with its opening stock. Saves nothing yet.', parameters: OBJ({ name: STR('Item name'), unit: STR('kg, g, litre, ml or pcs'), stock: NUM('Opening stock'), cost: NUM('Cost per unit'), price: NUM('Selling price per unit') }, ['name', 'unit']) },
     { name: 'draft_stock_correction', description: 'Prepare a correction of the stock count. Saves nothing yet.', parameters: OBJ({ item: STR('Item name'), new_stock: NUM('The real stock now'), reason: STR('Why') }, ['item', 'new_stock']) },
     { name: 'draft_price', description: 'Prepare a new selling price. Saves nothing yet.', parameters: OBJ({ item: STR('Item name'), price: NUM('New selling price') }, ['item', 'price']) },
@@ -199,28 +203,44 @@
 
   function purchaseLines(list) {
     const D = DB();
-    return (list || []).map(l => {
+    return (list || []).map((l, k) => {
+      const n = 'Item ' + (k + 1) + (l.name ? ' (' + l.name + ')' : '') + ': ';
       const qty = +l.qty;
+      if (!/raw|pack/i.test(l.type || '')) fail(n + 'Ask: raw material or packaging?');
+      if (!D.clean(l.name)) fail(n + 'Ask the name');
+      if (!(qty > 0)) fail(n + 'Ask the quantity');
       let total = +l.total > 0 ? +l.total : (+l.rate > 0 ? D.r2(+l.rate * qty) : 0);
-      if (!(total > 0)) fail('Ask the price of ' + (l.name || 'the item'));
-      if (/pack/i.test(l.type || '')) return { type: 'pack', rawName: l.name, size: +l.pack_size, sizeUnit: l.pack_size_unit, pname: '', qty, total };
-      const old = D.findRaw(l.name);
-      return { type: 'raw', name: old ? old.name : l.name, unit: l.unit || (old ? old.unit : ''), qty, total };
+      if (!(total > 0)) fail(n + 'Ask the price: per unit or the total');
+      if (/pack/i.test(l.type || '')) {
+        const sameBuy = (list || []).some(x => /raw/i.test(x.type || '') && D.clean(x.name).toLowerCase() === D.clean(l.name).toLowerCase());
+        if (!D.findRaw(l.name) && !sameBuy) fail(n + 'Packaging needs a raw material that is already in stock. "' + l.name + '" is not in the stock list. Ask which goods the packet is for, or buy that raw material first');
+        if (!(+l.pack_size > 0)) fail(n + 'Ask the size of one packet, for example 500 g');
+        if (!D.clean(l.pname)) fail(n + 'Ask the packet name, for example Pouch, Label, Box or Bottle');
+        return { type: 'pack', rawName: l.name, size: +l.pack_size, sizeUnit: l.pack_size_unit, pname: D.clean(l.pname), qty, total };
+      }
+      const old = D.findRaw(l.name), unit = l.unit || (old ? old.unit : '');
+      if (!unit) fail(n + 'Ask the unit: kg, g, litre, ml or pcs');
+      return { type: 'raw', name: old ? old.name : l.name, unit, qty, total };
     });
   }
-  const lineText = l => l.type === 'pack' ? l.rawName + ' packet ' + q(l.size, l.sizeUnit) : l.name;
+  const lineText = l => l.type === 'pack' ? (l.pname ? l.pname + ' · ' : '') + l.rawName + ' packet ' + q(l.size, l.sizeUnit) : l.name;
 
   const DRAFT = {
     draft_purchase(a) {
       const D = DB(), lines = purchaseLines(a.lines);
-      const sub = D.r2(D.sum(lines.map(l => l.total))), extra = Math.max(+a.extra_cost || 0, 0);
+      if (!a.nothing_more_bought) fail('Ask: did you buy anything else? Then call again with nothing_more_bought true');
       const vendor = D.clean(a.vendor);
-      if (vendor && a.paid == null) fail('Ask how much was paid to ' + vendor + ' now');
-      const paid = a.paid == null ? sub : Math.max(+a.paid, 0);
-      const d = { from: vendor, lines, paid, extra, method: method(a.method) };
+      if (!vendor && !a.from_market) fail('Ask: from which vendor, or from the market?');
+      const extras = (a.extras || []).map(e => ({ label: D.clean(e.label) || 'Extra', amount: Math.max(+e.amount || 0, 0) })).filter(e => e.amount > 0);
+      if (!extras.length && !a.no_extra_cost) fail('Ask: were there extra costs like transport or food? If none, call again with no_extra_cost true');
+      if (a.paid == null || isNaN(+a.paid)) fail('Ask how much was paid now');
+      if (!/cash|upi|qr|online|ক্যাশ|নগদ/i.test(a.method || '')) fail('Ask: paid by cash or UPI?');
+      const sub = D.r2(D.sum(lines.map(l => l.total))), extra = D.r2(D.sum(extras.map(e => e.amount)));
+      const paid = Math.max(+a.paid, 0);
+      const d = { from: vendor, lines, paid, extra, extras, method: method(a.method) };
       return { title: 'মাল কেনা (স্টকে উঠবে)',
         rows: rows(lines.map(l => [lineText(l), q(l.qty, l.type === 'pack' ? 'pcs' : l.unit) + ' · ' + money(l.total)])
-          .concat([['কার থেকে', vendor || 'Market (Cash)'], ['অতিরিক্ত খরচ', extra ? money(extra) : ''], ['মোট', money(sub + extra)], ['দেওয়া হলো', money(paid)], ['বাকি', sub - paid > 0.005 ? money(sub - paid) : ''], ['পেমেন্ট', d.method]])),
+          .concat([['কার থেকে', vendor || 'Market (Cash)'], ].concat(extras.map(e => ['অতিরিক্ত: ' + e.label, money(e.amount)])).concat([['অতিরিক্ত মোট', extras.length > 1 ? money(extra) : ''], ['মোট', money(sub + extra)], ['দেওয়া হলো', money(paid)], ['বাকি', sub - paid > 0.005 ? money(sub - paid) : ''], ['পেমেন্ট', d.method]]))),
         commit: () => { const p = D.purchase(d); return { no: p.no }; } };
     },
     draft_new_item(a) {
