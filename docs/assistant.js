@@ -35,7 +35,7 @@
     { name: 'draft_new_item', description: 'Prepare a new item in the stock list, with its opening stock. Saves nothing yet.', parameters: OBJ({ name: STR('Item name'), unit: STR('kg, g, litre, ml or pcs'), stock: NUM('Opening stock'), cost: NUM('Cost per unit'), price: NUM('Selling price per unit') }, ['name', 'unit']) },
     { name: 'draft_stock_correction', description: 'Prepare a correction of the stock count. Saves nothing yet.', parameters: OBJ({ item: STR('Item name'), new_stock: NUM('The real stock now'), reason: STR('Why') }, ['item', 'new_stock']) },
     { name: 'draft_price', description: 'Prepare a new selling price. Saves nothing yet.', parameters: OBJ({ item: STR('Item name'), price: NUM('New selling price') }, ['item', 'price']) },
-    { name: 'draft_packing', description: 'Prepare packing: raw goods into packets. Saves nothing yet.', parameters: OBJ({ raw: STR('Raw material name'), packs: LIST({ size: NUM('Packet size'), unit: STR('g, kg, ml or litre'), count: NUM('Number of packets made'), price: NUM('Selling price of one, if said') }, ['size', 'unit', 'count']), labour: NUM('Labour cost for this whole packing, if said'), extra_cost: NUM('Other cost for this packing (gas, etc.), if said') }, ['raw', 'packs']) },
+    { name: 'draft_packing', description: 'Prepare packing: raw goods into packets. Call it ONLY after you asked, one by one: which raw material; which packet size and how many (for every size); the selling price of one packet; whether any other size was packed; the labour cost or none; other costs like gas or none. Never guess an answer. Saves nothing yet.', parameters: OBJ({ raw: STR('Raw material name'), packs: LIST({ size: NUM('Packet size'), unit: STR('g, kg, ml or litre'), count: NUM('Number of packets made'), price: NUM('Selling price of one packet, if said') }, ['size', 'unit', 'count']), nothing_more_packed: BOOL('true only after the shopkeeper said no other size was packed'), labour: NUM('Labour cost for this whole packing'), no_labour: BOOL('true only when the shopkeeper said there was no labour cost'), extra_cost: NUM('Other cost for this packing (gas, etc.)'), no_extra_cost: BOOL('true only when the shopkeeper said there was no other cost') }, ['raw', 'packs', 'nothing_more_packed']) },
     { name: 'draft_person', description: 'Prepare a new customer or vendor. Saves nothing yet.', parameters: OBJ({ kind: KINDP, name: STR('Name'), mobile: STR('Mobile number'), address: STR('Address') }, ['kind', 'name']) },
     { name: 'draft_payment', description: 'Prepare money received from a customer or paid to a vendor. Saves nothing yet.', parameters: OBJ({ kind: KINDP, name: STR('Name or mobile'), amount: NUM('Rupees'), method: STR('Cash or UPI'), advance: BOOL('This is an advance') }, ['kind', 'name', 'amount']) },
     { name: 'draft_expense', description: 'Prepare a shop expense in the investor notebook. Saves nothing yet.', parameters: OBJ({ head: STR('Expense head'), work: STR('What the money was spent on'), amount: NUM('Rupees'), who: STR('Paid to'), source: STR('fund (investor money) or pocket (own money)'), method: STR('Cash or UPI') }, ['head', 'work', 'amount']) },
@@ -260,16 +260,22 @@
     draft_packing(a) {
       const D = DB(), raw = match(D.rawItems(), a.raw, 'raw material');
       const groups = D.packGroups(raw.id);
+      if (!(a.packs || []).length) fail('Ask which packet size and how many were made');
       const entries = (a.packs || []).map(p => {
+        if (!(+p.size > 0)) fail('Ask the packet size');
+        if (!(+p.count > 0)) fail('Ask how many ' + p.size + ' ' + p.unit + ' packets were made');
         let key = 0;
         try { key = D.r3(D.conv(+p.size, p.unit, raw.unit)); } catch (e) { fail('Packet size must be in ' + D.compat(raw.unit).join(' or ')); }
         const g = groups.find(x => x.key === key) || fail('No empty packets of ' + p.size + ' ' + p.unit + ' for ' + raw.name + '. Sizes available: ' + (groups.map(x => x.label).join(', ') || 'none, buy packaging first'));
         return { key: g.key, label: g.label, count: +p.count, price: +p.price || 0 };
       });
-      const plan = D.packPlan(raw.id, entries);
-      if (plan.short.length) fail('Not enough stock: ' + plan.short.map(s => s.name + ' need ' + s.need + ' have ' + s.have).join('; '));
+      if (!a.nothing_more_packed) fail('Ask: was any other size packed too? Then call again with nothing_more_packed true');
+      if (a.labour == null && !a.no_labour) fail('Ask: was there a labour cost? If none, call again with no_labour true');
+      if (a.extra_cost == null && !a.no_extra_cost) fail('Ask: any other cost like gas? If none, call again with no_extra_cost true');
       const labour = Math.max(+a.labour || 0, 0), extra = Math.max(+a.extra_cost || 0, 0);
-      return { title: 'প্যাকিং', rows: rows([['কাঁচামাল', raw.name + ' · ' + q(plan.rawNeed, raw.unit) + ' লাগবে']].concat(entries.map(e => [e.label + ' প্যাকেট', e.count + ' টা' + (e.price ? ' · দাম ' + money(e.price) : '')])).concat([['লেবার খরচ', labour ? money(labour) : ''], ['অন্য খরচ', extra ? money(extra) : '']])),
+      const plan = D.packPlan(raw.id, entries, extra, labour);
+      if (plan.short.length) fail('Not enough stock: ' + plan.short.map(s => s.name + ' need ' + s.need + ' have ' + s.have).join('; '));
+      return { title: 'প্যাকিং', rows: rows([['কাঁচামাল', raw.name + ' · ' + q(plan.rawNeed, raw.unit) + ' লাগবে']].concat(entries.map(e => [e.label + ' প্যাকেট', e.count + ' টা' + (e.price ? ' · দাম ' + money(e.price) : '')])).concat([['লেবার খরচ', labour ? money(labour) : ''], ['অন্য খরচ', extra ? money(extra) : ''], ['প্রতি প্যাকেটের খরচ', plan.rows.map(r => r.group.label + ' ' + money(r.cost)).join(', ')], ['মোট খরচ', money(plan.totalCost)]])),
         commit: () => { D.pack({ rawId: raw.id, entries, labour, extra }); return { raw: raw.name }; } };
     },
     draft_person(a) {
