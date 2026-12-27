@@ -1377,12 +1377,13 @@
   const gemUrl = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent';
   /* Which model answers: the one that worked last time, then the known ones, then whatever the key's own model list offers */
   const MODEL_TRY = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
-  async function chModels(key) {
+  async function chModels(key, lite) {
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
       if (!r.ok) return [];
       const j = await r.json();
-      return (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini-[\d.]+-flash(?!.*(image|tts|live|audio|lite|preview|thinking|exp))/.test(m.name))
+      const re = lite ? /gemini-[\d.]+-flash-lite(?!.*(image|tts|live|audio|preview|thinking|exp))/ : /gemini-[\d.]+-flash(?!.*(image|tts|live|audio|lite|preview|thinking|exp))/;
+      return (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && re.test(m.name))
         .map(m => m.name.replace(/^models\//, '')).sort().reverse();
     } catch (e) { return []; }
   }
@@ -1411,7 +1412,7 @@
         if (!m || tried.has(m)) continue; tried.add(m);
         const r = await one(m);
         gone();
-        if (r.j) { try { localStorage.setItem('ecolaver_chm', m); } catch (x) { } CH.gemBad = 0; return r.j; }
+        if (r.j) { if (!/lite/.test(m)) { try { localStorage.setItem('ecolaver_chm', m); } catch (x) { } } CH.gemBad = 0; return r.j; }
         notes.push(m.replace('gemini-', '').replace('-flash', '') + ':' + r.fail);
         if (r.fail === 401 || r.fail === 403) throw new Error('Key ঠিক নেই বা অনুমতি নেই (' + r.fail + ')' + (r.msg ? ' ' + String(r.msg).replace(/gemini|google/ig, 'AI').slice(0, 80) : ''));
         if (total - (Date.now() - t0) < 3000) break;
@@ -1419,6 +1420,8 @@
       return null;
     };
     let j = await run([saved].concat(MODEL_TRY));
+    /* the big models are busy: the lighter ones usually still answer */
+    if (!j && total - (Date.now() - t0) > 4000) j = await run(await chModels(key, true));
     if (!j && notes.length && notes.every(n => /:404$/.test(n))) j = await run(await chModels(key));
     if (!j && total - (Date.now() - t0) > 6000) { await new Promise(r => setTimeout(r, 1200)); gone(); tried = new Set(); j = await run([saved].concat(MODEL_TRY).slice(0, 2)); }
     if (!j) { const er = new Error('AI এখন ব্যস্ত। টেক্সট পাঠাও।'); er.detail = notes.join(', '); throw er; }
