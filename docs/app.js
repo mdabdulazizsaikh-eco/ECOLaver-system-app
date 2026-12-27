@@ -1368,19 +1368,38 @@
     document.body.classList.remove('chat-open'); document.documentElement.style.removeProperty('--chh');
   }
   const gemUrl = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent';
+  /* Which model answers: the one that worked last time, then the known ones, then whatever the key's own model list offers */
+  const MODEL_TRY = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+  async function chModels(key) {
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+      if (!r.ok) return [];
+      const j = await r.json();
+      return (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini-[\d.]+-flash(?!.*(image|tts|live|audio|lite|preview|thinking|exp))/.test(m.name))
+        .map(m => m.name.replace(/^models\//, '')).sort().reverse();
+    } catch (e) { return []; }
+  }
   async function chGem(body) {
     const key = (D.state.settings.geminiKey || '').trim();
     if (!key) throw new Error('আগে Settings-এ Voice key বসাও');
-    const models = (CH.model ? [CH.model] : []).concat(['gemini-3.8-flash', 'gemini-2.5-flash']).filter((m, i, a) => a.indexOf(m) === i);
-    let last = '';
-    for (const m of models) {
-      try {
-        const r = await fetch(gemUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
-        if (!r.ok) { last = 'সার্ভিস ' + r.status; continue; }
-        CH.model = m; return await r.json();
-      } catch (e) { last = e.message; }
-    }
-    throw new Error(last || 'ইন্টারনেট বা সার্ভিসে সমস্যা');
+    let saved = ''; try { saved = localStorage.getItem('ecolaver_chm') || ''; } catch (e) { }
+    const tried = new Set(); let last = '';
+    const run = async list => {
+      for (const m of list) {
+        if (!m || tried.has(m)) continue; tried.add(m);
+        try {
+          const r = await fetch(gemUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+          if (!r.ok) { let msg = ''; try { msg = ((await r.json()).error || {}).message || ''; } catch (x) { } last = 'সার্ভিস ' + r.status + (msg ? ' (' + String(msg).replace(/gemini|google/ig, 'AI').slice(0, 70) + ')' : ''); if (r.status === 401 || r.status === 403) throw new Error('Key ঠিক নেই বা অনুমতি নেই (' + r.status + ')'); continue; }
+          try { localStorage.setItem('ecolaver_chm', m); } catch (x) { }
+          return await r.json();
+        } catch (e) { if (/Key ঠিক/.test(e.message)) throw e; last = e.message; }
+      }
+      return null;
+    };
+    let j = await run([saved].concat(MODEL_TRY));
+    if (!j) j = await run(await chModels(key));
+    if (!j) throw new Error(last || 'ইন্টারনেট বা সার্ভিসে সমস্যা');
+    return j;
   }
   const gtext = j => ((((j.candidates || [])[0] || {}).content || {}).parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
   function chContents() {
@@ -1496,7 +1515,7 @@
     btn.addEventListener('pointerdown', e => {
       if (e.button > 0) return;
       sx = e.clientX; cancel = false; holding = false;
-      try { const AC = window.AudioContext || window.webkitAudioContext; CH.pre = new AC(); CH.pre.resume(); } catch (x) { CH.pre = null; }
+      chCtx();
       try { btn.setPointerCapture(e.pointerId); } catch (x) { }
       timer = setTimeout(() => { holding = true; if (navigator.vibrate) try { navigator.vibrate(30); } catch (x) { } chRecStart(); }, 320);
     });
@@ -1505,7 +1524,15 @@
     btn.addEventListener('pointerup', () => { clearTimeout(timer); if (holding) { holding = false; chRecEnd(cancel); } else { chPreDrop(); chTap(); } });
     btn.addEventListener('pointercancel', () => { clearTimeout(timer); if (holding) { holding = false; chRecEnd(cancel); } else chPreDrop(); });
   }
-  function chPreDrop() { try { if (CH.pre) CH.pre.close(); } catch (e) { } CH.pre = null; }
+  function chPreDrop() { }
+  /* one audio engine kept for all recordings (made at the touch so the phone lets it run) */
+  function chCtx() {
+    try {
+      if (!CH.ctx || CH.ctx.state === 'closed') CH.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (CH.ctx.state !== 'running') CH.ctx.resume();
+    } catch (e) { CH.ctx = null; }
+    return CH.ctx;
+  }
   function chRecBox() {
     if (CH.open) return $('#chrec');
     let p = $('#chpill');
@@ -1530,7 +1557,7 @@
     try {
       const mid = D.state.settings.micId;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ echoCancellation: true, noiseSuppression: true }, mid ? { deviceId: { ideal: mid } } : {}) });
-      const ctx = CH.pre || new (window.AudioContext || window.webkitAudioContext)(); CH.pre = null;
+      const ctx = chCtx() || new (window.AudioContext || window.webkitAudioContext)();
       try { await ctx.resume(); } catch (e) { }
       const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
       proc.onaudioprocess = ev => { if (!rec.stop) rec.chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
@@ -1545,7 +1572,7 @@
     ['#chrec', '#chpill'].forEach(s => { const r = $(s); if (r) { r.style.display = 'none'; r.classList.remove('del'); } });
     const i = $('#chin'); if (i) i.style.display = '';
   }
-  function chRecClean(rec) { try { clearInterval(rec.timer); if (rec.proc) { rec.proc.disconnect(); rec.proc.onaudioprocess = null; } if (rec.src) rec.src.disconnect(); if (rec.stream) rec.stream.getTracks().forEach(t => t.stop()); if (rec.ctx) rec.ctx.close(); } catch (e) { } }
+  function chRecClean(rec) { try { clearInterval(rec.timer); if (rec.proc) { rec.proc.disconnect(); rec.proc.onaudioprocess = null; } if (rec.src) rec.src.disconnect(); if (rec.stream) rec.stream.getTracks().forEach(t => t.stop()); } catch (e) { } }
   function chRecEnd(cancel) {
     const rec = CH.rec; if (!rec) return;
     rec.stop = true; rec.cancel = !!cancel;
