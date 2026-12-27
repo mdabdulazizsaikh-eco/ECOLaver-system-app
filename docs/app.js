@@ -1383,22 +1383,29 @@
     const key = (D.state.settings.geminiKey || '').trim();
     if (!key) throw new Error('আগে Settings-এ Voice key বসাও');
     let saved = ''; try { saved = localStorage.getItem('ecolaver_chm') || ''; } catch (e) { }
-    const tried = new Set(); let last = '';
+    const notes = []; let tried = new Set();
+    const one = async (m) => {
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 30000);
+      try {
+        const r = await fetch(gemUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ac.signal });
+        if (!r.ok) { let msg = ''; try { msg = ((await r.json()).error || {}).message || ''; } catch (x) { } return { fail: r.status, msg }; }
+        return { j: await r.json() };
+      } catch (e) { return { fail: e.name === 'AbortError' ? 'সময় শেষ' : 'নেট', msg: '' }; } finally { clearTimeout(to); }
+    };
     const run = async list => {
       for (const m of list) {
         if (!m || tried.has(m)) continue; tried.add(m);
-        try {
-          const r = await fetch(gemUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
-          if (!r.ok) { let msg = ''; try { msg = ((await r.json()).error || {}).message || ''; } catch (x) { } last = 'সার্ভিস ' + r.status + (msg ? ' (' + String(msg).replace(/gemini|google/ig, 'AI').slice(0, 70) + ')' : ''); if (r.status === 401 || r.status === 403) throw new Error('Key ঠিক নেই বা অনুমতি নেই (' + r.status + ')'); continue; }
-          try { localStorage.setItem('ecolaver_chm', m); } catch (x) { }
-          return await r.json();
-        } catch (e) { if (/Key ঠিক/.test(e.message)) throw e; last = e.message; }
+        const r = await one(m);
+        if (r.j) { try { localStorage.setItem('ecolaver_chm', m); } catch (x) { } return r.j; }
+        notes.push(m.replace('gemini-', '').replace('-flash', '') + ':' + r.fail);
+        if (r.fail === 401 || r.fail === 403) throw new Error('Key ঠিক নেই বা অনুমতি নেই (' + r.fail + ')' + (r.msg ? ' ' + String(r.msg).replace(/gemini|google/ig, 'AI').slice(0, 80) : ''));
       }
       return null;
     };
     let j = await run([saved].concat(MODEL_TRY));
     if (!j) j = await run(await chModels(key));
-    if (!j) throw new Error(last || 'ইন্টারনেট বা সার্ভিসে সমস্যা');
+    if (!j) { await new Promise(r => setTimeout(r, 1500)); tried = new Set(); j = await run([saved].concat(MODEL_TRY).slice(0, 3)); }
+    if (!j) throw new Error('AI সাড়া দেয়নি (' + notes.join(', ') + '). একটু পরে আবার বলো');
     return j;
   }
   const gtext = j => ((((j.candidates || [])[0] || {}).content || {}).parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
