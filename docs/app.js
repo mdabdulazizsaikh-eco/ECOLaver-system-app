@@ -143,8 +143,16 @@
       const a = (j.assets || []).find(x => /\.apk$/i.test(x.name));
       S.upd = (n > BUILD && a) ? { build: n, url: a.browser_download_url } : null;
       if (manual) toast(S.upd ? 'New update found' : 'You have the latest version');
+      else if (S.upd && !S.cust && S.updLater !== S.upd.build) updPopup();
       if (cur.n === 'home' || cur.n === 'settings' || cur.n === 'setSec') draw(true);
     } catch (e) { if (manual) toast(/fetch/i.test(e.message) ? 'No internet connection' : e.message, 1); }
+  }
+  /* a new build on GitHub: ask on opening the app */
+  function updPopup() {
+    const u = S.upd; if (!u || $('#updpop')) return;
+    const el = document.createElement('div'); el.id = 'updpop';
+    el.innerHTML = '<div class="su-card"><h2>নতুন আপডেট</h2><h3>নতুন সংস্করণ এসেছে (build ' + u.build + ')</h3><p>এখন তোমার ফোনে build ' + BUILD + '। আপডেট করলে তোমার ডেটা থাকে।</p><button class="btn primary block" data-act="updNow">এখনই আপডেট করো</button><button class="btn ghost block" style="margin-top:8px" data-act="updLater">পরে</button></div>';
+    document.body.appendChild(el);
   }
   async function installUpdate() {
     const u = S.upd; if (!u) return;
@@ -2530,7 +2538,7 @@
       '@@priv@@<div class="card"><h3>কাস্টমার তথ্যের তালা (স্টাফের নাম)</h3><p class="mut" style="margin-bottom:10px">এখানে স্টাফ ও মালিকের নাম রাখো (প্রতি লাইনে একজন)। কেউ বললে \'আমি রহিম বলছি\' / \'I am Rahim\' তখনই সহকারী কাস্টমারের তথ্য দেবে (৩ মিনিট খোলা থাকবে), নাহলে নয়। একই নাম বাংলা ও ইংরেজি দুই ভাবে লিখতে চাইলে | দিয়ে লেখো, যেমন: রহিম|Rahim। নামগুলো এখানে দেখানো হয় না, ব্যাকআপেও যায় না।</p>' +
       '<p class="mut">' + ((s.privLock || []).length ? '🔒 তালা চালু: ' + s.privLock.length + 'টি শব্দ' : 'তালা বন্ধ (কোনো শব্দ নেই)') + '</p>' +
       '<div class="field"><label>স্টাফ/মালিকের নাম (প্রতি লাইনে একজন)</label><textarea id="pl-words" rows="3" style="width:100%" placeholder="নতুন করে লিখে সেভ করলে আগেরগুলো বদলে যাবে"></textarea></div>' +
-      '<button class="btn primary block" data-act="privSave">সেভ করো</button> <button class="btn block" style="margin-top:8px" data-act="privOff">তালা বন্ধ করো</button></div>' +
+      '<button class="btn primary block" data-act="privSave">সেভ করো</button></div>' +
       '@@teach@@<div class="card"><h3>সহকারীকে শেখাও</h3><p class="mut" style="margin-bottom:10px;font-size:14px">এখানে যে লাইন লিখবে, সহকারী প্রতিবার সেটা মেনে চলবে। যেমন: "খেজুর বললে সবসময় Ajwa Dates ধরবে"। মুখে "এটা মনে রাখো" বললেও লাইন যোগ হয়। চাবি, PIN বা পাসওয়ার্ড লিখো না।</p>' +
       ((s.asstNotes || []).map((n, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(n) + '</div></div><div class="end"><button class="btn sm danger" data-act="noteDel" data-i="' + i + '">মুছো</button></div></div>').join('') || '<p class="mut" style="font-size:14px">এখনো কিছু শেখানো হয়নি।</p>') +
       '<div class="field" style="margin-top:10px"><label>নতুন লাইন</label><textarea id="t-note" rows="3" maxlength="300" style="width:100%"></textarea></div><button class="btn primary block" data-act="noteAdd">শেখাও</button></div>' +
@@ -3216,7 +3224,8 @@
       openLink(waLink(p.phone, 'Hello ' + p.name + ', a gentle reminder from ' + s.name + ': your balance due is ' + money(p.balance) + '.' + (s.upi ? ' You can pay by UPI: ' + s.upi + '.' : '') + ' Thank you!'));
     },
     /* reports & settings */
-    updNow() { installUpdate(); },
+    updNow() { const e = $('#updpop'); if (e) e.remove(); installUpdate(); },
+    updLater() { S.updLater = S.upd && S.upd.build; const e = $('#updpop'); if (e) e.remove(); },
     updCheck() { checkUpdate(true); },
     fltRep(el) { S.flt.rep = el.dataset.v; draw(true); },
     logoPick() { $('#logoFile').click(); },
@@ -3228,9 +3237,28 @@
       if (!(await pinOk('তালার শব্দ বদলাতে মালিকের PIN দাও'))) return;
       D.state.settings.privLock = w; D.save(); L.privUntil = 0; toast('তালা চালু ✔'); draw(true);
     },
-    async privOff() {
-      if (!(await pinOk('তালা বন্ধ করতে মালিকের PIN দাও'))) return;
-      D.state.settings.privLock = []; D.save(); toast('তালা বন্ধ'); draw(true);
+    privOff() { toast('তালা বন্ধ করা যাবে না। নাম বদলাতে পারো', 1); },
+    suPin() { window.Lock.setup(); },
+    suStaff() { window.SLock.setup(); },
+    async suKey() {
+      const k = (($('#su-key') || {}).value || '').trim();
+      if (k.length < 20) return toast('key ছোট মনে হচ্ছে, পুরোটা বসাও', 1);
+      let st = 0;
+      try {
+        const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': k }, signal: ac.signal });
+        clearTimeout(to); st = r.status;
+      } catch (e) { }
+      if (st === 400 || st === 401 || st === 403) return toast('key ঠিক নেই (' + st + ')। আবার দেখো', 1);
+      D.saveSettings({ geminiKey: k, geminiOn: true });
+      toast(st === 200 ? 'key ঠিক আছে ✔' : 'যাচাই করা গেল না (নেট?), রেখে দিলাম');
+      setupCheck();
+    },
+    suNames() {
+      const w = (($('#su-names') || {}).value || '').split(/[\n,]/).map(x => x.trim()).filter(Boolean).slice(0, 6);
+      if (!w.length) return toast('অন্তত একটা নাম লেখো', 1);
+      D.state.settings.privLock = w; D.save(); L.privUntil = 0; toast('তালা চালু ✔');
+      setupCheck();
     },
     noteAdd() { try { D.addNote($('#t-note').value); toast('শিখে নিলাম ✔'); draw(true); } catch (e) { toast(e.message, 1); } },
     noteDel(el) { D.removeNote(el.dataset.i); draw(true); },
@@ -3554,8 +3582,31 @@
     }, { passive: true });
   })();
 
-  window.Lock.onChange = () => draw(true);
-  window.SLock.onChange = () => draw(true);
+  /* ---------- first-run checklist: the app stays closed until every job is done ---------- */
+  const SETUP = [
+    { id: 'pin', t: 'মালিকের PIN বসাও', n: 'এই ৪ সংখ্যার PIN ছাড়া অ্যাপ খুলবে না। বসানোর পর একটা রিকভারি কোড দেবে, কাগজে লিখে রাখো।', ok: () => window.Lock.isOn(), body: () => '<button class="btn primary block" data-act="suPin">PIN বসাও</button>' },
+    { id: 'key', t: 'Voice key বসাও', n: 'সহকারীর ভয়েস আর চ্যাটের জন্য তোমার নিজের key এখানে বসাও। অন্য কোথাও পাঠিও না।', ok: () => !!(D.state.settings.geminiKey || '').trim(), body: () => '<div class="field"><input id="su-key" type="password" autocomplete="off" placeholder="key এখানে বসাও"></div><button class="btn primary block" data-act="suKey">যাচাই করে রাখো</button>' },
+    { id: 'staff', t: 'স্টাফ PIN (কাস্টমার মোডের)', n: 'কাউন্টারের স্টাফ কাস্টমার মোড বন্ধ করতে এই ৬ সংখ্যার PIN দেবে। মালিকের PIN থেকে আলাদা রাখো।', ok: () => window.SLock.isOn(), body: () => '<button class="btn primary block" data-act="suStaff">স্টাফ PIN বসাও</button>' },
+    { id: 'names', t: 'স্টাফ ও মালিকের নাম', n: 'কেউ "আমি রহিম বলছি" বললে তবেই সহকারী কাস্টমারের তথ্য দেবে। নাম প্রতি লাইনে একজন, সর্বোচ্চ ৬ জন।', ok: () => (D.state.settings.privLock || []).length > 0, body: () => '<div class="field"><textarea id="su-names" rows="3" style="width:100%" placeholder="যেমন:\nরহিম\nকরিম"></textarea></div><button class="btn primary block" data-act="suNames">নাম রাখো</button>' }
+  ];
+  const SU = { id: '', n: -1 };
+  function suClose() { const e = $('#setup'); if (e) e.remove(); SU.id = ''; SU.n = -1; }
+  function setupCheck() {
+    if (S.cust) return suClose();
+    const left = SETUP.filter(x => !x.ok());
+    if (!left.length) return suClose();
+    const cur = left[0];
+    let el = $('#setup');
+    if (el && SU.id === cur.id && SU.n === left.length) return;
+    if (!el) { el = document.createElement('div'); el.id = 'setup'; document.body.appendChild(el); }
+    SU.id = cur.id; SU.n = left.length;
+    el.innerHTML = '<div class="su-card"><h2>শুরুর কাজ · ' + (SETUP.length - left.length + 1) + '/' + SETUP.length + '</h2><div class="su-dots">' + SETUP.map(x => '<i class="' + (x.ok() ? 'on' : '') + '"></i>').join('') + '</div><h3>' + esc(cur.t) + '</h3><p>' + esc(cur.n) + '</p>' + cur.body() +
+      (left.length > 1 ? '<div class="su-next">এরপর: ' + left.slice(1).map(x => esc(x.t)).join(' · ') + '</div>' : '') + '<div class="su-next">সবগুলো শেষ হলে তবেই অ্যাপ চলবে।</div></div>';
+  }
+  window.Lock.onChange = () => { draw(true); setupCheck(); };
+  window.SLock.onChange = () => { draw(true); setupCheck(); };
+  setupCheck(); setInterval(setupCheck, 1500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && NATIVE && Date.now() - (S.updAt || 0) > 1800000) { S.updAt = Date.now(); checkUpdate(false); } });
   draw();
-  if (NATIVE) setTimeout(() => checkUpdate(false), 1500);
+  if (NATIVE) setTimeout(() => { S.updAt = Date.now(); checkUpdate(false); }, 1500);
 })();
