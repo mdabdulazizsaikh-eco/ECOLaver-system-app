@@ -1068,12 +1068,19 @@
       return { ok: true };
     }
     if (A.drafts(name)) {
-      dropDraft();
-      const d = A.prepare(name, a); // throws when something is missing or wrong
+      const old = L.draft;
+      let d;
+      if (old && old.kind === name && ['draft_expense', 'draft_investment', 'draft_payment'].includes(name) && !old.d.danger) {
+        /* a second entry of the same kind in one go: keep both, save both with one yes */
+        const nd = A.prepare(name, a);
+        const parts = (old.d.parts || [old.d]).concat([nd]);
+        if (old.chId) { CH.msgs = CH.msgs.filter(x => x.id !== old.chId); chSave(); } closeSheet();
+        d = { title: parts.length + 'টা এন্ট্রি একসাথে', rows: [].concat.apply([], parts.map((p, i) => [['— ' + (i + 1) + ' নম্বর —', p.title]].concat(p.rows))), danger: false, parts, commit() { const res = parts.map(p => p.commit()); return { saved_count: parts.length, results: res }; } };
+      } else { dropDraft(); d = A.prepare(name, a); } // throws when something is missing or wrong
       L.draft = { d, readOut: false, heard: '', kind: name };
       chShowDraft(name, a);
       if (CH.open) chDraftCard(); else draftSheet();
-      return { ok: true, not_saved_yet: true, title: d.title, details: d.rows, next: 'Read all of this to the shopkeeper and ask সেভ করবো?' };
+      return { ok: true, not_saved_yet: true, title: d.title, details: d.rows, entries_waiting: d.parts ? d.parts.length : 1, next: 'Read all of this to the shopkeeper and ask সেভ করবো? When the shopkeeper wants several entries of the same kind, call the draft tool once for each: all of them wait together and one yes saves all.' };
     }
     if (name === 'cancel_draft') { dropDraft(); return { ok: true }; }
     if (name === 'confirm_save') {
@@ -1295,7 +1302,7 @@
 
   /* ---------- chat box (typed messages and voice notes) ---------- */
   const CHK = 'ecolaver_chat';
-  const CH = { open: false, frac: 0.5, msgs: [], busy: false, rec: null, uid: 0, lu: '', la: '', endTurn: true, model: '' };
+  const CH = { open: false, frac: 0.5, msgs: [], busy: false, rec: null, uid: 0, lu: '', la: '', endTurn: true, model: '', gen: 0, acs: new Set(), gemBad: 0, pl: false, plCancel: false, lastWav: '', lastText: '' };
   try { CH.msgs = JSON.parse(localStorage.getItem(CHK) || '[]').filter(m => m && m.r).slice(-200); } catch (e) { CH.msgs = []; }
   CH.msgs.forEach(m => { CH.uid = Math.max(CH.uid, m.id || 0); if (m.r === 'd' && m.st === 'open') m.st = 'cancelled'; });
   const chSave = () => { try { localStorage.setItem(CHK, JSON.stringify(CH.msgs.slice(-200))); } catch (e) { } };
@@ -1318,7 +1325,7 @@
   function chMsgHtml(m) {
     if (m.r === 'u') return '<div class="cm u">' + (m.v ? '<small>🎤 </small>' : '') + chText(m.t) + '<i>' + chTime(m.ts) + '</i></div>';
     if (m.r === 'a') return '<div class="cm a">' + chText(m.t) + '<i>' + chTime(m.ts) + '</i></div>';
-    if (m.r === 't') return '<div class="ct' + (m.bad ? ' bad' : '') + '">' + (m.bad ? '⚠ ' : '✔ ') + esc(m.t) + (m.x ? ' <small>' + esc(m.x) + '</small>' : '') + '</div>';
+    if (m.r === 't') return '<div class="ct' + (m.bad ? ' bad' : '') + '">' + (m.bad ? '⚠ ' : '✔ ') + esc(m.t) + (m.x ? ' <small>' + esc(m.x) + '</small>' : '') + (m.retry && (CH.lastWav || CH.lastText) ? ' <button class="btn ghost chretry" data-act="chRetry">↻ আবার পাঠাও</button>' : '') + '</div>';
     if (m.r === 'n') return '<div class="ct">' + esc(m.t) + '</div>';
     if (m.r === 'd') {
       const open = m.st === 'open' && L.draft && L.draft.chId === m.id;
@@ -1369,7 +1376,7 @@
   }
   const gemUrl = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent';
   /* Which model answers: the one that worked last time, then the known ones, then whatever the key's own model list offers */
-  const MODEL_TRY = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+  const MODEL_TRY = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
   async function chModels(key) {
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
@@ -1379,35 +1386,45 @@
         .map(m => m.name.replace(/^models\//, '')).sort().reverse();
     } catch (e) { return []; }
   }
-  async function chGem(body) {
+  async function chGem(body, o) {
+    o = o || {};
+    const per = o.per || 20000, total = o.total || 45000, t0 = Date.now(), gen = CH.gen;
     const key = (D.state.settings.geminiKey || '').trim();
     if (!key) throw new Error('আগে Settings-এ Voice key বসাও');
     let saved = ''; try { saved = localStorage.getItem('ecolaver_chm') || ''; } catch (e) { }
     const notes = []; let tried = new Set();
+    const gone = () => { if (gen !== CH.gen) { const e = new Error('বন্ধ করা হয়েছে'); e.cancelled = true; throw e; } };
     const one = async (m) => {
-      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 30000);
+      const left = total - (Date.now() - t0);
+      if (left < 3000) return { fail: 'সময় শেষ' };
+      const ac = new AbortController(); CH.acs.add(ac);
+      const to = setTimeout(() => ac.abort(), Math.min(per, left));
       try {
         const r = await fetch(gemUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ac.signal });
         if (!r.ok) { let msg = ''; try { msg = ((await r.json()).error || {}).message || ''; } catch (x) { } return { fail: r.status, msg }; }
         return { j: await r.json() };
-      } catch (e) { return { fail: e.name === 'AbortError' ? 'সময় শেষ' : 'নেট', msg: '' }; } finally { clearTimeout(to); }
+      } catch (e) { return { fail: e.name === 'AbortError' ? 'সময় শেষ' : 'নেট', msg: '' }; } finally { clearTimeout(to); CH.acs.delete(ac); }
     };
     const run = async list => {
       for (const m of list) {
+        gone();
         if (!m || tried.has(m)) continue; tried.add(m);
         const r = await one(m);
-        if (r.j) { try { localStorage.setItem('ecolaver_chm', m); } catch (x) { } return r.j; }
+        gone();
+        if (r.j) { try { localStorage.setItem('ecolaver_chm', m); } catch (x) { } CH.gemBad = 0; return r.j; }
         notes.push(m.replace('gemini-', '').replace('-flash', '') + ':' + r.fail);
         if (r.fail === 401 || r.fail === 403) throw new Error('Key ঠিক নেই বা অনুমতি নেই (' + r.fail + ')' + (r.msg ? ' ' + String(r.msg).replace(/gemini|google/ig, 'AI').slice(0, 80) : ''));
+        if (total - (Date.now() - t0) < 3000) break;
       }
       return null;
     };
     let j = await run([saved].concat(MODEL_TRY));
-    if (!j) j = await run(await chModels(key));
-    if (!j) { await new Promise(r => setTimeout(r, 1500)); tried = new Set(); j = await run([saved].concat(MODEL_TRY).slice(0, 3)); }
-    if (!j) throw new Error('AI সাড়া দেয়নি (' + notes.join(', ') + '). একটু পরে আবার বলো');
+    if (!j && notes.length && notes.every(n => /:404$/.test(n))) j = await run(await chModels(key));
+    if (!j && total - (Date.now() - t0) > 6000) { await new Promise(r => setTimeout(r, 1200)); gone(); tried = new Set(); j = await run([saved].concat(MODEL_TRY).slice(0, 2)); }
+    if (!j) { const er = new Error('AI এখন ব্যস্ত। টেক্সট পাঠাও।'); er.detail = notes.join(', '); throw er; }
     return j;
   }
+  function chCancel() { CH.gen++; CH.acs.forEach(a => { try { a.abort(); } catch (e) { } }); CH.acs.clear(); CH.busy = false; chRender(); }
   const gtext = j => ((((j.candidates || [])[0] || {}).content || {}).parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
   function chContents() {
     const out = [];
@@ -1421,20 +1438,22 @@
     while (out.length && out[0].role !== 'user') out.shift();
     return out;
   }
-  async function chAsk(text) {
+  async function chAsk(text, again) {
     text = String(text || '').trim();
     if (!text) return;
     if (CH.busy) return toast('একটু অপেক্ষা করো, কাজ চলছে');
+    const my = CH.gen; CH.lastText = text; CH.lastWav = '';
     if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
     privHeard(text);
     if (L.draft && L.draft.readOut) L.draft.heard += ' ' + text;
-    chAdd({ r: 'u', t: text, v: CH.nextVoice ? 1 : 0 }); CH.nextVoice = false;
+    if (!again) chAdd({ r: 'u', t: text, v: CH.nextVoice ? 1 : 0 }); CH.nextVoice = false;
     CH.busy = true; chRender();
     try {
       const contents = chContents();
       const decl = LTOOLS.concat(window.Asst.TOOLS).filter(t => t.name !== 'stop_listening');
       for (let i = 0; i < 12; i++) {
-        const j = await chGem({ systemInstruction: { parts: [{ text: liveSystem() + CHAT_NOTE }] }, contents, tools: [{ functionDeclarations: decl }], generationConfig: { temperature: 0.3 } });
+        const j = await chGem({ systemInstruction: { parts: [{ text: liveSystem() + CHAT_NOTE }] }, contents, tools: [{ functionDeclarations: decl }], generationConfig: { temperature: 0.3 } }, { per: 20000, total: 45000 });
+        if (my !== CH.gen) return;
         const c = (j.candidates || [])[0];
         if (!c || !c.content) throw new Error('উত্তর আসেনি, আবার বলো');
         const parts = c.content.parts || [], calls = parts.filter(p => p.functionCall), txt = gtext(j);
@@ -1444,13 +1463,14 @@
         const resp = [];
         for (const p of calls) {
           const out = await liveTool(p.functionCall.name, p.functionCall.args || {});
+          if (my !== CH.gen) return;
           resp.push({ functionResponse: { name: p.functionCall.name, response: out && typeof out === 'object' ? out : { result: out } } });
         }
         contents.push({ role: 'user', parts: resp });
       }
       if (L.draft) L.draft.readOut = true;
-    } catch (e) { chAdd({ r: 't', t: e.message || 'কাজ হয়নি', bad: 1 }); }
-    CH.busy = false; chRender();
+    } catch (e) { if (my !== CH.gen) return; chAdd({ r: 't', t: e.message || 'কাজ হয়নি', bad: 1, retry: 1, x: e.detail || '' }); }
+    if (my === CH.gen) { CH.busy = false; chRender(); }
   }
   /* what the assistant is doing, shown in the chat for every tool (typed, voice note or live voice) */
   const BILL_TOOLS = ['add_item', 'remove_item', 'set_customer', 'phone_digits', 'set_discount', 'bill_summary', 'choose_payment'];
@@ -1524,7 +1544,7 @@
       sx = e.clientX; cancel = false; holding = false;
       chCtx();
       try { btn.setPointerCapture(e.pointerId); } catch (x) { }
-      timer = setTimeout(() => { holding = true; if (navigator.vibrate) try { navigator.vibrate(30); } catch (x) { } chRecStart(); }, 320);
+      timer = setTimeout(() => { holding = true; if (navigator.vibrate) try { navigator.vibrate(30); } catch (x) { } if (!S.cust && chDictOK()) chDictStart(); else chRecStart(); }, 320);
     });
     btn.addEventListener('pointermove', e => { if (!holding) return; const c = e.clientX - sx < -70; if (c !== cancel) { cancel = c; chRecHint(c); } });
     /* a system 'cancel' while holding does NOT delete the voice: only the swipe to the left deletes it */
@@ -1546,14 +1566,15 @@
     if (!p) { p = document.createElement('div'); p.id = 'chpill'; document.body.appendChild(p); }
     return p;
   }
-  function chRecHint(c) { const r = chRecBox(); if (r && CH.rec) r.classList.toggle('del', c); chRecTick(); }
+  function chRecHint(c) { const r = chRecBox(); if (r && (CH.rec || CH.dict)) r.classList.toggle('del', c); if (CH.dict) chDictShow(); else chRecTick(); }
   function chRecTick() {
     const r = chRecBox(); if (!r || !CH.rec) return;
     const s = Math.floor((Date.now() - CH.rec.t0) / 1000), del = r.classList.contains('del');
     r.innerHTML = '<b>● ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + '</b><span>' + (del ? '🗑 ছাড়লে মুছে যাবে' : '◀ বাঁ দিকে সোয়াইপ করে মুছো') + '</span>';
   }
   async function chRecStart() {
-    if (S.cust || CH.rec || CH.busy) return;
+    if (S.cust || CH.rec) return;
+    if (CH.busy) { chCancel(); toast('আগের কাজ থামিয়ে নতুন ভয়েস নিচ্ছি'); }
     if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
     document.body.classList.add('recording');
     if (window.Live.on) liveStop();
@@ -1581,6 +1602,7 @@
   }
   function chRecClean(rec) { try { clearInterval(rec.timer); if (rec.proc) { rec.proc.disconnect(); rec.proc.onaudioprocess = null; } if (rec.src) rec.src.disconnect(); if (rec.stream) rec.stream.getTracks().forEach(t => t.stop()); } catch (e) { } }
   function chRecEnd(cancel) {
+    if (CH.dict) return chDictEnd(cancel);
     const rec = CH.rec; if (!rec) return;
     rec.stop = true; rec.cancel = !!cancel;
     if (rec.ready) chRecFinish(rec);
@@ -1606,17 +1628,89 @@
     if (rec.cancel) { toast('ভয়েস মুছে ফেললাম'); return; }
     const w = wavOf(rec.chunks, rec.rate);
     if (w.sec < 0.7) { toast('খুব ছোট হয়েছে, মুছে ফেললাম'); return; }
+    CH.lastWav = w.b64; CH.lastText = '';
+    chVoiceSend(w.b64);
+  }
+  /* the recorded voice goes to the AI to be written down; if the AI is busy the phone's own voice typing takes over */
+  async function chVoiceSend(b64) {
     if (!CH.open) chOpen();
-    CH.busy = true; chRender();
+    if (CH.busy) chCancel();
+    const my = CH.gen; CH.busy = true; chRender();
     let text = '';
     try {
-      const j = await chGem({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: w.b64 } }, { text: 'Transcribe exactly what the speaker says, in the language and script spoken (Bengali in Bengali script, Hindi in Devanagari, English in English). Output only the words, nothing else. If nothing is audible output EMPTY.' }] }], generationConfig: { temperature: 0 } });
+      const j = await chGem({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: b64 } }, { text: 'Transcribe exactly what the speaker says, in the language and script spoken (Bengali in Bengali script, Hindi in Devanagari, English in English). Output only the words, nothing else. If nothing is audible output EMPTY.' }] }], generationConfig: { temperature: 0 } }, { per: 12000, total: 22000 });
       text = gtext(j);
-    } catch (e) { CH.busy = false; chAdd({ r: 't', t: e.message || 'ভয়েস বোঝা যায়নি', bad: 1 }); return; }
-    CH.busy = false;
+    } catch (e) {
+      if (my !== CH.gen) return;
+      CH.busy = false;
+      chAdd({ r: 't', t: e.message || 'ভয়েস বোঝা যায়নি', bad: 1, retry: 1, x: e.detail || '' });
+      return;
+    }
+    if (my !== CH.gen) return;
+    CH.busy = false; CH.lastWav = '';
     if (!text || /^EMPTY\.?$/i.test(text)) { chAdd({ r: 't', t: 'কিছু শুনতে পাইনি, আবার বলো', bad: 1 }); return; }
     CH.nextVoice = true;
     chAsk(text);
+  }
+  /* hold the mic: the words appear as you speak (like the keyboard's voice typing); letting go sends the text */
+  const chDictOK = () => !!(NATIVE && plug('Voice')) || !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  function chDictShow() {
+    const d = CH.dict, r = chRecBox(); if (!d || !r) return;
+    const del = r.classList.contains('del');
+    r.innerHTML = '<b>🎤</b><span class="lt">' + (del ? '🗑 ছাড়লে মুছে যাবে' : (d.text ? esc(d.text) : 'শুনছি… বলো · ◀ সোয়াইপ করে মুছো')) + '</span>';
+  }
+  async function chDictStart() {
+    if (S.cust || CH.dict || CH.rec) return;
+    if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
+    if (CH.busy) { chCancel(); toast('আগের কাজ থামিয়ে নতুন ভয়েস নিচ্ছি'); }
+    if (window.Live.on) liveStop();
+    try { stopSpeak(); } catch (e) { }
+    const d = CH.dict = { text: '', stop: false, cancel: false, native: false, stopFn: null };
+    document.body.classList.add('recording');
+    const r = chRecBox(); if (r) { r.style.display = 'flex'; r.classList.remove('del'); if (CH.open) $('#chin').style.display = 'none'; }
+    chDictShow();
+    const v = NATIVE && plug('Voice'); let h = null;
+    try {
+      if (v) {
+        d.native = true;
+        try { h = await v.addListener('partial', e => { if (e && e.text) { d.text = e.text; chDictShow(); } }); } catch (e) { }
+        const pr = v.dictate({ lang: voiceLang() });
+        if (d.stop) (d.cancel ? v.cancel() : v.stopDictate()).catch(() => { });
+        const res = await pr; if (res && res.text) d.text = res.text;
+      } else {
+        d.text = await new Promise((res, rej) => {
+          const R = window.SpeechRecognition || window.webkitSpeechRecognition, rc = new R();
+          rc.lang = voiceLang(); rc.interimResults = true; rc.continuous = true;
+          let out = '';
+          rc.onresult = e => { out = Array.from(e.results).map(x => x[0].transcript).join(' '); d.text = out; chDictShow(); };
+          rc.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') rej(new Error('ভয়েস শুনতে পারিনি (' + e.error + ')')); };
+          rc.onend = () => res(out);
+          d.stopFn = c => { try { c ? rc.abort() : rc.stop(); } catch (x) { } };
+          rc.start(); if (d.stop) d.stopFn(d.cancel);
+        });
+      }
+    } catch (e) {
+      if (h) try { h.remove(); } catch (x) { }
+      CH.dict = null; chRecUi(false);
+      /* an older app build has no live voice typing: use the recording way instead */
+      if (/not implemented|unimplemented/i.test(String((e && e.message) || ''))) { if (!d.stop) chRecStart(); return; }
+      if (!d.cancel) chAdd({ r: 't', t: (e && e.message) || 'ভয়েস চালু হয়নি', bad: 1 });
+      return;
+    }
+    if (h) try { h.remove(); } catch (x) { }
+    CH.dict = null; chRecUi(false);
+    if (d.cancel) { toast('ভয়েস মুছে ফেললাম'); return; }
+    const text = String(d.text || '').trim();
+    if (!text) { toast('কিছু শুনতে পাইনি, আবার বলো'); return; }
+    if (!CH.open) chOpen();
+    CH.nextVoice = true;
+    chAsk(text);
+  }
+  function chDictEnd(cancel) {
+    const d = CH.dict; if (!d) return;
+    d.stop = true; d.cancel = !!cancel;
+    const v = NATIVE && plug('Voice');
+    try { if (d.native && v) (cancel ? v.cancel() : v.stopDictate()).catch(() => { }); else if (d.stopFn) d.stopFn(cancel); } catch (e) { }
   }
 
   /* the round button that is on every screen */
@@ -2679,6 +2773,7 @@
       if (r.ok) window.Live.say('টাকা পাওয়া গেছে, বিল সেভ হয়েছে। খুব খুশি আর উৎসাহের সাথে শুধু এই কথাটা বলো: ' + r.thank_you);
     },
     liveBack() { L.paying = false; closeSheet(); },
+    chRetry() { if (CH.lastWav) chVoiceSend(CH.lastWav); else if (CH.lastText) chAsk(CH.lastText, true); },
     chatSend() { const i = $('#chin'); if (!i) return; const t = i.value; i.value = ''; chAsk(t); },
     chatClose() { chClose(); },
     chatBig() { chSize(CH.frac < 0.7 ? 0.85 : 0.5); },

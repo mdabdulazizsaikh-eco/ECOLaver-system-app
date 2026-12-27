@@ -144,7 +144,36 @@ public class MainActivity extends BridgeActivity {
             else call.reject("Allow the microphone for this app to use voice billing");
         }
 
+        /* live voice typing for the chat: words arrive as 'partial' events while the mic button is held */
+        @PluginMethod
+        public void dictate(PluginCall call) {
+            if (getPermissionState("mic") != PermissionState.GRANTED) {
+                requestPermissionForAlias("mic", call, "dictMicDone");
+                return;
+            }
+            start(call, true);
+        }
+
+        @PermissionCallback
+        private void dictMicDone(PluginCall call) {
+            if (getPermissionState("mic") == PermissionState.GRANTED) start(call, true);
+            else call.reject("Allow the microphone for this app to use voice typing");
+        }
+
+        /* the button was let go: finish listening, the final text comes back from dictate() */
+        @PluginMethod
+        public void stopDictate(PluginCall call) {
+            ui.post(() -> {
+                if (rec != null) rec.stopListening();
+            });
+            call.resolve();
+        }
+
         private void start(final PluginCall call) {
+            start(call, false);
+        }
+
+        private void start(final PluginCall call, final boolean live) {
             ui.post(() -> {
                 finish("", null);
                 if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
@@ -159,7 +188,15 @@ public class MainActivity extends BridgeActivity {
                     @Override public void onRmsChanged(float rms) { }
                     @Override public void onBufferReceived(byte[] buffer) { }
                     @Override public void onEndOfSpeech() { }
-                    @Override public void onPartialResults(Bundle partial) { }
+                    @Override public void onPartialResults(Bundle partial) {
+                        if (!live) return;
+                        ArrayList<String> pr = partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (pr != null && !pr.isEmpty()) {
+                            JSObject o = new JSObject();
+                            o.put("text", pr.get(0));
+                            notifyListeners("partial", o);
+                        }
+                    }
                     @Override public void onEvent(int type, Bundle params) { }
 
                     @Override public void onResults(Bundle results) {
@@ -177,8 +214,10 @@ public class MainActivity extends BridgeActivity {
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.getString("lang", "bn-IN"));
                 i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
-                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
-                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+                long quiet = live ? 12000L : 2000L;
+                if (live) i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, quiet);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, quiet);
                 ui.removeCallbacks(unmute);
                 setMuted(true);
                 rec.startListening(i);

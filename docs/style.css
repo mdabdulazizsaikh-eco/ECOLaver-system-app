@@ -259,3 +259,6 @@ body.chat-open .sticky-save{bottom:12px}
 #chpill{position:fixed;right:12px;bottom:calc(158px + env(safe-area-inset-bottom));z-index:60;display:none;align-items:center;gap:10px;background:#fff;border-radius:22px;padding:10px 14px;font-size:14px;color:#a32a1c;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 #chpill span{color:#666;font-size:13px}#chpill.del{background:#fde7e4}#chpill.del span{color:#a32a1c;font-weight:700}
 body.recording #amic{z-index:61;transform:scale(1.15)}
+.chretry{padding:4px 10px;font-size:12px;margin-left:6px;min-height:0}
+#chrec .lt,#chpill .lt{color:#222;font-size:14px;line-height:1.3;max-height:4em;overflow:hidden;flex:1;text-align:left}
+#chpill{max-width:82vw}
