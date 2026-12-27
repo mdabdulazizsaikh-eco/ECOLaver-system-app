@@ -256,3 +256,6 @@ body.chat-open .sheet{max-height:calc(88vh - var(--chh))}
 body.chat-open #toast{bottom:calc(var(--chh) + 14px)}
 body.chat-open .sticky-save{bottom:12px}
 @media print{#chat{display:none!important}}
+#chpill{position:fixed;right:12px;bottom:calc(158px + env(safe-area-inset-bottom));z-index:60;display:none;align-items:center;gap:10px;background:#fff;border-radius:22px;padding:10px 14px;font-size:14px;color:#a32a1c;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#chpill span{color:#666;font-size:13px}#chpill.del{background:#fde7e4}#chpill.del span{color:#a32a1c;font-weight:700}
+body.recording #amic{z-index:61;transform:scale(1.15)}

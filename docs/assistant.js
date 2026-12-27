@@ -31,15 +31,15 @@
       nothing_more_bought: BOOL('true only after the shopkeeper said nothing else was bought'),
       extras: LIST({ label: STR('What the cost was for, for example Transport'), amount: NUM('Amount in rupees') }, ['label', 'amount']),
       no_extra_cost: BOOL('true only when the shopkeeper said there were no extra costs'),
-      paid: NUM('Money paid to the seller now'), method: STR('Cash or UPI, as the shopkeeper said') }, ['lines', 'nothing_more_bought', 'paid', 'method']) },
+      paid: NUM('Money paid to the seller now'), method: STR('Cash or UPI, as the shopkeeper said'), date: STR('Only when the shopkeeper names another day: that day as YYYY-MM-DD. Otherwise leave empty: today and the current time are taken automatically.') }, ['lines', 'nothing_more_bought', 'paid', 'method']) },
     { name: 'draft_new_item', description: 'Prepare a new item in the stock list, with its opening stock. Saves nothing yet.', parameters: OBJ({ name: STR('Item name'), unit: STR('kg, g, litre, ml or pcs'), stock: NUM('Opening stock'), cost: NUM('Cost per unit'), price: NUM('Selling price per unit') }, ['name', 'unit']) },
     { name: 'draft_stock_correction', description: 'Prepare a correction of the stock count. Saves nothing yet.', parameters: OBJ({ item: STR('Item name'), new_stock: NUM('The real stock now'), reason: STR('Why') }, ['item', 'new_stock']) },
     { name: 'draft_price', description: 'Prepare a new selling price. Saves nothing yet.', parameters: OBJ({ item: STR('Item name'), price: NUM('New selling price') }, ['item', 'price']) },
     { name: 'draft_packing', description: 'Prepare packing: raw goods into packets. Call it ONLY after you asked, one by one: which raw material; which packet size and how many (for every size); the selling price of one packet; whether any other size was packed; the labour cost or none; other costs like gas or none. Never guess an answer. Saves nothing yet.', parameters: OBJ({ raw: STR('Raw material name'), packs: LIST({ size: NUM('Packet size'), unit: STR('g, kg, ml or litre'), count: NUM('Number of packets made'), price: NUM('Selling price of one packet, if said') }, ['size', 'unit', 'count']), nothing_more_packed: BOOL('true only after the shopkeeper said no other size was packed'), labour: NUM('Labour cost for this whole packing'), no_labour: BOOL('true only when the shopkeeper said there was no labour cost'), extra_cost: NUM('Other cost for this packing (gas, etc.)'), no_extra_cost: BOOL('true only when the shopkeeper said there was no other cost') }, ['raw', 'packs', 'nothing_more_packed']) },
     { name: 'draft_person', description: 'Prepare a new customer or vendor. Saves nothing yet.', parameters: OBJ({ kind: KINDP, name: STR('Name'), mobile: STR('Mobile number'), address: STR('Address') }, ['kind', 'name']) },
     { name: 'draft_payment', description: 'Prepare money received from a customer or paid to a vendor. Saves nothing yet.', parameters: OBJ({ kind: KINDP, name: STR('Name or mobile'), amount: NUM('Rupees'), method: STR('Cash or UPI'), advance: BOOL('This is an advance') }, ['kind', 'name', 'amount']) },
-    { name: 'draft_expense', description: 'Prepare a shop expense in the investor notebook. Saves nothing yet.', parameters: OBJ({ head: STR('Expense head'), work: STR('What the money was spent on'), amount: NUM('Rupees'), who: STR('Paid to'), source: STR('fund (investor money) or pocket (own money)'), method: STR('Cash or UPI') }, ['head', 'work', 'amount']) },
-    { name: 'draft_investment', description: 'Prepare money put in by an investor. Saves nothing yet.', parameters: OBJ({ investor: STR('Investor name'), amount: NUM('Rupees'), method: STR('Cash or UPI') }, ['investor', 'amount']) },
+    { name: 'draft_expense', description: 'Prepare a shop expense in the investor notebook. Saves nothing yet.', parameters: OBJ({ head: STR('Expense head'), work: STR('What the money was spent on'), amount: NUM('Rupees'), who: STR('Paid to'), source: STR('fund (investor money) or pocket (own money)'), method: STR('Cash or UPI'), date: STR('Only when the shopkeeper names another day: that day as YYYY-MM-DD. Otherwise leave empty: today and the current time are taken automatically.') }, ['head', 'work', 'amount']) },
+    { name: 'draft_investment', description: 'Prepare money put in by an investor. Saves nothing yet.', parameters: OBJ({ investor: STR('Investor name'), amount: NUM('Rupees'), method: STR('Cash or UPI'), date: STR('Only when the shopkeeper names another day: that day as YYYY-MM-DD. Otherwise leave empty: today and the current time are taken automatically.') }, ['investor', 'amount']) },
     { name: 'draft_order', description: 'Prepare a pre-order from a customer. Saves nothing yet.', parameters: OBJ({ customer: STR('Customer name or mobile'), lines: LIST({ item: STR('Item name'), qty: NUM('Quantity'), unit: STR('Unit'), rate: NUM('Price per unit') }, ['item', 'qty']), advance: NUM('Advance received'), delivery_date: STR('YYYY-MM-DD'), method: STR('Cash or UPI') }, ['customer', 'lines']) },
     { name: 'draft_vendor_order', description: 'Prepare a pre-order to a vendor (goods come later). Saves nothing yet.', parameters: OBJ({ vendor: STR('Vendor name'), lines: LIST({ name: STR('Goods name'), qty: NUM('Quantity'), unit: STR('kg, g, litre, ml or pcs'), total: NUM('Total price') }, ['name', 'qty', 'unit']), advance: NUM('Advance paid'), method: STR('Cash or UPI') }, ['vendor', 'lines']) },
     { name: 'draft_low_limit', description: 'Prepare the level under which a product is shown as almost finished. 0 removes the limit. Saves nothing yet.', parameters: OBJ({ item: STR('Product name'), limit: NUM('Number of pieces; 0 to remove') }, ['item', 'limit']) },
@@ -237,7 +237,7 @@
       if (!/cash|upi|qr|online|ক্যাশ|নগদ/i.test(a.method || '')) fail('Ask: paid by cash or UPI?');
       const sub = D.r2(D.sum(lines.map(l => l.total))), extra = D.r2(D.sum(extras.map(e => e.amount)));
       const paid = Math.max(+a.paid, 0);
-      const d = { from: vendor, lines, paid, extra, extras, method: method(a.method) };
+      const d = { from: vendor, lines, paid, extra, extras, method: method(a.method), date: whenOf(a) || undefined };
       return { title: 'মাল কেনা (স্টকে উঠবে)',
         rows: rows(lines.map(l => [lineText(l), q(l.qty, l.type === 'pack' ? 'pcs' : l.unit) + ' · ' + money(l.total)])
           .concat([['কার থেকে', vendor || 'Market (Cash)'], ].concat(extras.map(e => ['অতিরিক্ত: ' + e.label, money(e.amount)])).concat([['অতিরিক্ত মোট', extras.length > 1 ? money(extra) : ''], ['মোট', money(sub + extra)], ['দেওয়া হলো', money(paid)], ['বাকি', sub - paid > 0.005 ? money(sub - paid) : ''], ['পেমেন্ট', d.method]]))),
@@ -294,14 +294,14 @@
     },
     draft_expense(a) {
       const D = DB(), head = match(D.state.heads, a.head, 'expense head'), source = /pocket|own|নিজ/i.test(a.source || '') ? 'pocket' : 'fund';
-      const d = { headId: head.id, work: D.clean(a.work), who: a.who, amount: +a.amount, source, method: method(a.method) };
+      const d = { headId: head.id, work: D.clean(a.work), who: a.who, amount: +a.amount, source, method: method(a.method), date: whenOf(a) || undefined };
       return { title: 'দোকানের খরচ', rows: rows([['খাত', head.name], ['কাজ', d.work], ['কাকে', D.clean(a.who)], ['টাকা', money(d.amount)], ['কোন টাকা', source === 'fund' ? 'ইনভেস্টরের ফান্ড' : 'নিজের পকেট'], ['পেমেন্ট', d.method]]), commit: () => ({ amount: D.addSpend(d).amount }) };
     },
     draft_investment(a) {
       const D = DB(), name = D.clean(a.investor), old = D.state.investors.find(i => D.nk(i.name) === D.nk(name)), amt = +a.amount, m = method(a.method);
       if (!name) fail('Ask the investor name');
       return { title: 'ইনভেস্টরের টাকা', rows: rows([['নাম', name + (old ? '' : ' (নতুন)')], ['টাকা', money(amt)], ['পেমেন্ট', m]]),
-        commit: () => { if (!(amt > 0)) fail('Ask the amount'); const inv = old || D.addInvestor({ name }); D.addDeposit({ investorId: inv.id, amount: amt, method: m }); return { name: inv.name }; } };
+        commit: () => { if (!(amt > 0)) fail('Ask the amount'); const inv = old || D.addInvestor({ name }); D.addDeposit({ investorId: inv.id, amount: amt, method: m, date: whenOf(a) || undefined }); return { name: inv.name }; } };
     },
     draft_order(a) {
       const D = DB(), c = match(live(D.state.customers), a.customer, 'customer'), m = method(a.method);
@@ -418,8 +418,19 @@
     return match(all, name, 'person');
   }
 
+  /* the day a record gets: today and the time right now, unless the shopkeeper named another day */
+  function whenOf(a) {
+    const D = DB(), s = a && a.date ? String(a.date).trim() : '';
+    if (!s) return '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || isNaN(new Date(s + 'T00:00:00').getTime())) fail('The date must be YYYY-MM-DD. Ask the day again');
+    if (s > D.today()) fail('That day has not come yet. Ask again');
+    return s;
+  }
+  const whenText = date => { const t = new Date(); const tm = t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }); return date && date !== DB().today() ? new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + tm : 'আজ, ' + tm + ' (এখনকার)'; };
   function prepare(name, args) {
+    const date = whenOf(args);
     const d = DRAFT[name](args || {});
+    if (d.rows && !/^draft_(cancel|delete|undo|discount)/.test(name)) d.rows.push(['তারিখ ও সময়', whenText(date)]);
     DB().dryRun(d.commit);
     if (/^draft_(cancel_bill|delete_|undo_packing)/.test(name)) d.danger = true; // needs the PIN on screen
     return d;

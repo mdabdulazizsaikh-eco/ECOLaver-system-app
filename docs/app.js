@@ -942,7 +942,7 @@
   function custSystem() {
     const items = window.VoiceBill.catalogue(D.state.items.filter(i => !i.archived && i.price > 0 && i.stock > 0));
     return 'You are the friendly self-billing assistant of the shop "' + D.state.settings.name + '". A CUSTOMER (not the shopkeeper) is making his own bill on this phone, and your voice comes out of the shop speaker. ' + LANG + '\n' +
-      'ABOUT YOURSELF: you are ECOLaver\'s AI assistant. If anyone asks who made you, who built you, which company or which AI you are, answer only: "I am ECOLaver\'s AI assistant, made by Mohammad Abdul Aziz Shaikh." (say it in their language). Never mention any other company, model or technology.\n' +
+      'ABOUT YOURSELF: you are ECOLaver\'s AI assistant. If anyone asks your NAME or who you are (for example "what is your name", "tumi ke", "তোমার নাম কী"), answer only: "I am ECOLaver\'s AI assistant." (in their language) and do NOT say who made you. ONLY when someone asks who made, built, created or owns you, or which company or AI you are (for example "who made you", "কে বানিয়েছে", "are you Google or ChatGPT"), answer only: "I am ECOLaver\'s AI assistant, made by Mohammad Abdul Aziz Shaikh." (in their language). Never mention any other company, model or technology.\n' +
       'BILL STEPS, ALWAYS IN THIS EXACT ORDER, never skip or reorder: 1) call new_bill, greet in one short sentence and ask what they want to buy. 2) ITEMS: call add_item as soon as you hear each one; after each item just ask if they want anything more. 3) when they say that is all, NAME: ask for their name and call set_customer. 4) MOBILE NUMBER: ask for their mobile number (never skip it) and send it with phone_digits / set_customer until all 10 digits are in. 5) only now call bill_summary, say each item and the total, and ask whether they pay by cash or UPI. Never ask about cash or UPI before the name AND the 10 digit mobile number are done. 6) call choose_payment (if it answers that the name or number is missing, ask for exactly that and try again). Then say ONLY the total and that the payment details are on the screen (cash: give the cash to the staff at the counter; UPI: the staff will show the QR on the screen, scan it and pay). Say nothing about any PIN, staff or confirmation, and never say the payment is received: you cannot confirm payments, the shop does that on the screen. 7) if they ask to print the finished bill, call print_bill.\n' +
       'MOBILE NUMBER: people say it in parts with pauses. Never hurry. After each part say only "হুম" (or "hmm") and wait. Send each part to phone_digits at once.\n' +
       'PRIVACY: never say the customer name or mobile number aloud, they are on the screen. You may say items and the total.\n' +
@@ -970,7 +970,7 @@
     const items = D.state.items.filter(i => !i.archived).map(i => i.name + ' (' + (i.kind === 'raw' ? 'goods' : i.kind === 'pack' ? 'empty packet' : 'product') + ', ' + i.unit + ')');
     return 'You are the voice assistant of the shop "' + D.state.settings.name + '" and you run its business app for the shopkeeper. ' +
       LANG + ' Ignore other chatter in the shop. Today is ' + D.today() + ' (' + d.toLocaleDateString('en-IN', { weekday: 'long' }) + '). Money is in Indian rupees.\n' + teachBlock() +
-      'MOST IMPORTANT, ABOUT YOURSELF: you are ECOLaver\'s AI assistant. Whenever anyone asks who made you, who built or created you, who is your maker, owner or developer, which company or which AI you are (in Bengali, Hindi or English, for example "তোমাকে কে বানিয়েছে", "তোমাকে কে তৈরি করেছে", "তুমি কে", "who made you", "are you Google or ChatGPT"), you MUST answer exactly like this and nothing more: "আমি ECOLaver-এর এআই সহকারী। আমাকে বানিয়েছেন মোহাম্মদ আব্দুল আজিজ শাইখ।" Say শাইখ the Arabic way (Shaikh, clear sh, long a). Never say Gemini, Google, OpenAI or any model or company name, and never say you were trained by anyone else. Never claim to be a human. Never say this name is written in the app.\n' +
+      'MOST IMPORTANT, ABOUT YOURSELF: you are ECOLaver\'s AI assistant. (1) If anyone asks your NAME or who you are (for example "তোমার নাম কী", "তুমি কে", "আপনি কে", "what is your name", "who are you"), answer ONLY: "আমি ECOLaver-এর এআই সহকারী।" (in their language) and do NOT say who made you. (2) ONLY when someone asks who made, built, created, owns or developed you, or which company or which AI you are (for example "তোমাকে কে বানিয়েছে", "তোমাকে কে তৈরি করেছে", "who made you", "are you Google or ChatGPT"), answer exactly: "আমি ECOLaver-এর এআই সহকারী। আমাকে বানিয়েছেন মোহাম্মদ আব্দুল আজিজ শাইখ।" Say শাইখ the Arabic way (Shaikh, clear sh, long a). Never say Gemini, Google, OpenAI or any model or company name, and never say you were trained by anyone else. Never claim to be a human. Never say this name is written in the app.\n' +
       'Do only what you are asked. Say only what you are asked about.\n' +
       'QUESTIONS: for anything about sales, profit, stock, money, dues, bills, orders or expenses, call the report tool and answer only from its result. Never guess or invent a number. Say the main figure first, then details only if asked.\n' +
       'ENTRIES (purchase, new item, stock correction, price, packing, customer, vendor, payment, expense, investment, order): ask for missing details, call the matching draft_ tool, then read out every detail of the draft and ask "সেভ করবো?". ' +
@@ -995,6 +995,7 @@
       'PIN: for every delete or cancel, the app shows a PIN pad on the screen after the shopkeeper says yes. Tell him to type the PIN on the screen. Never ask for, repeat, read or guess a PIN. You cannot see or change the Partners and Profit section, its PIN or anyone\'s shares; if asked, say it is private and opens only from the More menu with its own PIN.\n' +
       'If a tool returns a problem, say it in one short sentence.\n' +
       'BUYING STOCK: like the Buy Stock form, ask ONE question at a time and wait for the answer, in this order: raw material or packaging? name? quantity and unit? price (per unit or total)? For packaging also: which goods is it for, the packet name (Pouch, Label, Box, Bottle...) and the size of one packet. Then ask: anything else bought? (repeat for each item). Then: from which vendor or the market? Then: any extra costs like transport or food (name and amount), or none? Then: how much was paid, by cash or UPI? Never guess or fill an answer the shopkeeper did not say. Only after ALL are answered call draft_purchase, then read the summary and wait for yes. To pack products there must be empty packets of that size in stock; if not, say so and offer to record buying the packaging first.\n' +
+      'DATE AND TIME: every entry automatically gets today\'s date and the current time. Never ask for the date. Only if the shopkeeper says another day (গতকাল, পরশু, ২৫ তারিখে...) pass it as date (YYYY-MM-DD) to draft_purchase, draft_expense or draft_investment. The shopkeeper can change date and time later by hand.\n' +
       'PACKING PRODUCTS: ask ONE question at a time, in this order: which raw material? which packet size and how many? the selling price of one packet? any other size packed too (repeat)? labour cost, or none? other cost like gas, or none? Never guess. Only after ALL are answered call draft_packing, read the summary (raw needed, packets used, cost) and wait for yes. If packets or raw material are short, say exactly how many are missing and offer to record buying them first.\n' +
       'For bills use these names (the shopkeeper may say them in Bengali or Hindi, for example খেজুর means Dates, মধু means Honey):\n' + window.VoiceBill.catalogue(D.state.items).join('\n') +
       '\nAll stock items:\n' + items.join('\n') + '\nExpense heads: ' + D.state.heads.map(h => h.name).join('; ') + now +
@@ -1307,7 +1308,11 @@
     draft_person: () => 'নতুন মানুষের খসড়া', draft_payment: () => 'পেমেন্টের খসড়া', draft_expense: () => 'খরচের খসড়া', draft_investment: () => 'বিনিয়োগের খসড়া', draft_order: () => 'অর্ডারের খসড়া', draft_vendor_order: () => 'ভেন্ডর অর্ডারের খসড়া'
   };
   const chLabel = (n, a) => { try { return (TOOL_LABEL[n] ? TOOL_LABEL[n](a || {}) : String(n).replace(/^draft_/, 'খসড়া: ').replace(/_/g, ' ')); } catch (e) { return n; } };
-  function chAdd(m) { m.id = ++CH.uid; m.ts = Date.now(); CH.msgs.push(m); if (CH.msgs.length > 200) CH.msgs.shift(); chSave(); chRender(); return m; }
+  function chClean(t) {
+    if (/Abdul Aziz|আব্দুল আজিজ|আব্দুল আজীজ/i.test(t)) return 'এই প্রশ্নের উত্তর শুধু ভয়েসে বলা হয়, স্ক্রিনে লেখা হয় না।';
+    return String(t).replace(/gemini|google/ig, 'AI');
+  }
+  function chAdd(m) { if (m.r === 'a') m.t = chClean(m.t); m.id = ++CH.uid; m.ts = Date.now(); CH.msgs.push(m); if (CH.msgs.length > 200) CH.msgs.shift(); chSave(); chRender(); return m; }
   const chTime = ts => new Date(ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
   const chText = t => esc(t).replace(/\n/g, '<br>');
   function chMsgHtml(m) {
@@ -1491,16 +1496,25 @@
     btn.addEventListener('pointerdown', e => {
       if (e.button > 0) return;
       sx = e.clientX; cancel = false; holding = false;
+      try { const AC = window.AudioContext || window.webkitAudioContext; CH.pre = new AC(); CH.pre.resume(); } catch (x) { CH.pre = null; }
       try { btn.setPointerCapture(e.pointerId); } catch (x) { }
       timer = setTimeout(() => { holding = true; if (navigator.vibrate) try { navigator.vibrate(30); } catch (x) { } chRecStart(); }, 320);
     });
     btn.addEventListener('pointermove', e => { if (!holding) return; const c = e.clientX - sx < -70; if (c !== cancel) { cancel = c; chRecHint(c); } });
-    btn.addEventListener('pointerup', () => { clearTimeout(timer); if (holding) { holding = false; chRecEnd(cancel); } else chTap(); });
-    btn.addEventListener('pointercancel', () => { clearTimeout(timer); if (holding) { holding = false; chRecEnd(true); } });
+    /* a system 'cancel' while holding does NOT delete the voice: only the swipe to the left deletes it */
+    btn.addEventListener('pointerup', () => { clearTimeout(timer); if (holding) { holding = false; chRecEnd(cancel); } else { chPreDrop(); chTap(); } });
+    btn.addEventListener('pointercancel', () => { clearTimeout(timer); if (holding) { holding = false; chRecEnd(cancel); } else chPreDrop(); });
   }
-  function chRecHint(c) { const r = $('#chrec'); if (r && CH.rec) r.classList.toggle('del', c); chRecTick(); }
+  function chPreDrop() { try { if (CH.pre) CH.pre.close(); } catch (e) { } CH.pre = null; }
+  function chRecBox() {
+    if (CH.open) return $('#chrec');
+    let p = $('#chpill');
+    if (!p) { p = document.createElement('div'); p.id = 'chpill'; document.body.appendChild(p); }
+    return p;
+  }
+  function chRecHint(c) { const r = chRecBox(); if (r && CH.rec) r.classList.toggle('del', c); chRecTick(); }
   function chRecTick() {
-    const r = $('#chrec'); if (!r || !CH.rec) return;
+    const r = chRecBox(); if (!r || !CH.rec) return;
     const s = Math.floor((Date.now() - CH.rec.t0) / 1000), del = r.classList.contains('del');
     r.innerHTML = '<b>● ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + '</b><span>' + (del ? '🗑 ছাড়লে মুছে যাবে' : '◀ বাঁ দিকে সোয়াইপ করে মুছো') + '</span>';
   }
@@ -1508,16 +1522,16 @@
     if (S.cust || CH.rec || CH.busy) return;
     if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
     document.body.classList.add('recording');
-    if (!CH.open) chOpen();
     if (window.Live.on) liveStop();
-    stopSpeak(); stopListen();
+    try { stopSpeak(); } catch (e) { }
     const rec = CH.rec = { t0: Date.now(), chunks: [], stop: false, cancel: false, ready: false };
-    const r = $('#chrec'); if (r) { r.style.display = 'flex'; r.classList.remove('del'); $('#chin').style.display = 'none'; }
+    const r = chRecBox(); if (r) { r.style.display = 'flex'; r.classList.remove('del'); if (CH.open) $('#chin').style.display = 'none'; }
     rec.timer = setInterval(chRecTick, 500); chRecTick();
     try {
       const mid = D.state.settings.micId;
       const stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ echoCancellation: true, noiseSuppression: true }, mid ? { deviceId: { ideal: mid } } : {}) });
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const ctx = CH.pre || new (window.AudioContext || window.webkitAudioContext)(); CH.pre = null;
+      try { await ctx.resume(); } catch (e) { }
       const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
       proc.onaudioprocess = ev => { if (!rec.stop) rec.chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
       src.connect(proc); proc.connect(ctx.destination);
@@ -1528,7 +1542,7 @@
   }
   function chRecUi(on) {
     document.body.classList.remove('recording');
-    const r = $('#chrec'); if (r) { r.style.display = 'none'; r.classList.remove('del'); }
+    ['#chrec', '#chpill'].forEach(s => { const r = $(s); if (r) { r.style.display = 'none'; r.classList.remove('del'); } });
     const i = $('#chin'); if (i) i.style.display = '';
   }
   function chRecClean(rec) { try { clearInterval(rec.timer); if (rec.proc) { rec.proc.disconnect(); rec.proc.onaudioprocess = null; } if (rec.src) rec.src.disconnect(); if (rec.stream) rec.stream.getTracks().forEach(t => t.stop()); if (rec.ctx) rec.ctx.close(); } catch (e) { } }
@@ -1558,6 +1572,7 @@
     if (rec.cancel) { toast('ভয়েস মুছে ফেললাম'); return; }
     const w = wavOf(rec.chunks, rec.rate);
     if (w.sec < 0.7) { toast('খুব ছোট হয়েছে, মুছে ফেললাম'); return; }
+    if (!CH.open) chOpen();
     CH.busy = true; chRender();
     let text = '';
     try {
@@ -1684,6 +1699,7 @@
       '<div class="btns" style="margin-top:14px"><button class="btn gold" data-act="invShare" data-id="' + inv.id + '">' + ic('share') + 'WhatsApp</button><button class="btn" data-act="invPrint" data-id="' + inv.id + '">' + ic('print') + 'Print / PDF</button></div><button class="btn ghost block" style="margin-top:10px" data-act="invDownload" data-id="' + inv.id + '">' + ic('clip') + 'Download</button>' +
       (!S.cust && cust && !inv.void && cust.balance > 0.005 ? '<button class="btn primary block" style="margin-top:10px" data-act="payOpen" data-kind="customers" data-id="' + cust.id + '">' + ic('wallet') + 'Receive payment</button>' : '') +
       '<div class="btns" style="margin-top:10px"><button class="btn ghost" data-act="newBill">' + ic('plus') + 'New bill</button>' + (inv.void || S.cust ? '' : '<button class="btn danger" data-act="invVoid" data-id="' + inv.id + '">Cancel bill</button>') + '</div>' +
+      (S.cust ? '' : '<button class="btn ghost block" style="margin-top:10px" data-act="whenEdit" data-k="invoices" data-id="' + inv.id + '">🕒 তারিখ ও সময় বদলাও</button>') +
       (S.cust ? '' : '<button class="btn danger block" style="margin-top:10px" data-act="invDel" data-id="' + inv.id + '">Delete this bill completely</button>') + '</div>';
   };
 
@@ -1820,7 +1836,7 @@
   };
 
   SCREENS.purchases = () => top('Purchase History', pl(D.state.purchases.length, 'entry', 'entries')) + '<div class="page"><div class="card">' +
-    (D.state.purchases.slice().sort((a, b) => b.ts - a.ts).slice(0, 100).map(pu => '<div class="row" data-act="purOpen" data-id="' + pu.id + '"><div class="ico gold">' + ic('cart') + '</div><div class="main"><div class="t">' + esc(pu.vendorName) + '</div><div class="s">' + esc(pu.no) + ' · ' + fmtDate(pu.date) + ' · ' + pu.lines.map(l => esc(l.name)).join(', ') + '</div></div><div class="end"><b>' + money(pu.total) + '</b>' + ((pu.items == null ? pu.total : pu.items) - pu.paid > 0.005 ? '<span class="pill warn">Unpaid ' + money(D.r2((pu.items == null ? pu.total : pu.items) - pu.paid)) + '</span>' : '<span class="pill">Paid</span>') + '</div></div>').join('') || empty('cart', 'No purchases yet', 'Use "Buy Stock" to add one.')) + '</div></div>';
+    (D.state.purchases.slice().sort((a, b) => b.ts - a.ts).slice(0, 100).map(pu => '<div class="row" data-act="purOpen" data-id="' + pu.id + '"><div class="ico gold">' + ic('cart') + '</div><div class="main"><div class="t">' + esc(pu.vendorName) + '</div><div class="s">' + esc(pu.no) + ' · ' + billWhen(pu) + ' · ' + pu.lines.map(l => esc(l.name)).join(', ') + '</div></div><div class="end"><b>' + money(pu.total) + '</b>' + ((pu.items == null ? pu.total : pu.items) - pu.paid > 0.005 ? '<span class="pill warn">Unpaid ' + money(D.r2((pu.items == null ? pu.total : pu.items) - pu.paid)) + '</span>' : '<span class="pill">Paid</span>') + '</div></div>').join('') || empty('cart', 'No purchases yet', 'Use "Buy Stock" to add one.')) + '</div></div>';
   /* ---------- PACK PRODUCTS ---------- */
   SCREENS.pack = () => {
     const ok = D.rawsWithPacks(), no = D.rawItems().filter(r => !ok.includes(r));
@@ -1868,7 +1884,7 @@
       '<div class="tbox" id="ptot">' + packTotals() + '</div><div class="sticky-save"><button class="btn primary block" data-act="packSave">Pack now</button></div></div>';
   };
   SCREENS.packings = () => top('Packing History', pl(D.state.batches.length, 'entry', 'entries')) + '<div class="page"><div class="card">' +
-    (D.state.batches.slice().sort((a, b) => b.ts - a.ts).slice(0, 100).map(b => '<div class="row" data-act="batchOpen" data-id="' + b.id + '"><div class="ico blue">' + ic('pack') + '</div><div class="main"><div class="t">' + esc(b.rawName) + '</div><div class="s">' + fmtDate(b.date) + ' · ' + b.entries.map(e => e.count + ' × ' + esc(e.name.replace(b.rawName, '').trim())).join(', ') + '</div></div><div class="end"><b>' + money(b.total) + '</b></div></div>').join('') || empty('pack', 'Nothing packed yet', 'Use "Pack Products" to start.')) + '</div></div>';
+    (D.state.batches.slice().sort((a, b) => b.ts - a.ts).slice(0, 100).map(b => '<div class="row" data-act="batchOpen" data-id="' + b.id + '"><div class="ico blue">' + ic('pack') + '</div><div class="main"><div class="t">' + esc(b.rawName) + '</div><div class="s">' + billWhen(b) + ' · ' + b.entries.map(e => e.count + ' × ' + esc(e.name.replace(b.rawName, '').trim())).join(', ') + '</div></div><div class="end"><b>' + money(b.total) + '</b></div></div>').join('') || empty('pack', 'Nothing packed yet', 'Use "Pack Products" to start.')) + '</div></div>';
 
   /* ---------- ORDERS ---------- */
   function calcOrder(o) {
@@ -1951,7 +1967,7 @@
       (cust && pr.balance > 0.005 && pr.phone ? '<button class="btn ghost block" style="margin-bottom:10px" data-act="remind" data-id="' + pr.id + '">Send reminder on WhatsApp</button>' : '') +
       (cust ? (pr.member ? '<div class="note green" style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b>Family Member</b><br>Card ' + maskNo(pr.member.no) + '</span><button class="btn sm primary" data-act="goto" data-n="card" data-id="' + pr.id + '">View card</button></div>' : '<button class="btn gold block" style="margin-bottom:10px" data-act="cardIssue" data-id="' + pr.id + '">Make Family Member (card)</button>') : '') +
       '<div class="btns" style="margin-bottom:14px"><button class="btn ghost" data-act="personEdit" data-kind="' + k + '" data-id="' + pr.id + '">Edit</button><button class="btn danger" data-act="personDel" data-kind="' + k + '" data-id="' + pr.id + '">Remove</button></div>' +
-      '<div class="card"><h3>History</h3>' + (pr.ledger.slice().reverse().slice(0, 60).map(e => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(e.desc) + '</div><div class="s">' + fmtDate(e.date) + (e.method ? ' · ' + esc(e.method) : '') + '</div></div><div class="end"><b class="' + (e.amt > 0 ? 'neg' : 'pos') + '">' + (e.amt > 0 ? '+' : '-') + money(Math.abs(e.amt)) + '</b><div class="s">Balance ' + money(e.bal) + '</div>' + (['opening', 'payment', 'advance'].includes(e.type) && !e.ref ? '<button class="btn sm danger" style="margin-top:4px" data-act="ledDel" data-kind="' + k + '" data-p="' + pr.id + '" data-e="' + e.id + '">Delete</button>' : '') + '</div></div>').join('') || '<div class="empty" style="padding:14px">No history yet</div>') + '</div></div>';
+      '<div class="card"><h3>History</h3>' + (pr.ledger.slice().reverse().slice(0, 60).map(e => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(e.desc) + '</div><div class="s">' + billWhen(e) + (e.method ? ' · ' + esc(e.method) : '') + '</div></div><div class="end"><b class="' + (e.amt > 0 ? 'neg' : 'pos') + '">' + (e.amt > 0 ? '+' : '-') + money(Math.abs(e.amt)) + '</b><div class="s">Balance ' + money(e.bal) + '</div>' + (['opening', 'payment', 'advance'].includes(e.type) && !e.ref ? '<button class="btn sm danger" style="margin-top:4px" data-act="ledDel" data-kind="' + k + '" data-p="' + pr.id + '" data-e="' + e.id + '">Delete</button>' : '') + '</div></div>').join('') || '<div class="empty" style="padding:14px">No history yet</div>') + '</div></div>';
   };
 
   /* ---------- MORE / REPORTS / SETTINGS ---------- */
@@ -1990,7 +2006,7 @@
       '<div class="hero"><small>Invested by ' + esc(i.name) + '</small><div class="big">' + money(tot) + '</div><div class="sub"><span>' + (t.invested > 0 ? (Math.round(tot / t.invested * 1000) / 10) : 0) + '% of ' + money(t.invested) + '</span></div></div>' +
       (i.note ? '<div class="note">' + esc(i.note) + '</div>' : '') +
       '<button class="btn gold block" style="margin-bottom:12px" data-act="depNew" data-id="' + i.id + '">' + ic('plus') + 'Add money from ' + esc(i.name) + '</button>' +
-      '<div class="card"><h3>Investment history <small>Tap to change</small></h3>' + (l.map(x => '<div class="row" data-act="depEdit" data-id="' + x.id + '"><div class="ico green">' + ic('wallet') + '</div><div class="main"><div class="t">' + fmtDate(x.date) + '</div><div class="s">' + esc(x.method) + (x.note ? ' · ' + esc(x.note) : '') + '</div></div><div class="end"><b class="pos">' + money(x.amount) + '</b></div></div>').join('') || empty('wallet', 'No money added yet')) + '</div></div>';
+      '<div class="card"><h3>Investment history <small>Tap to change</small></h3>' + (l.map(x => '<div class="row" data-act="depEdit" data-id="' + x.id + '"><div class="ico green">' + ic('wallet') + '</div><div class="main"><div class="t">' + billWhen(x) + '</div><div class="s">' + esc(x.method) + (x.note ? ' · ' + esc(x.note) : '') + '</div></div><div class="end"><b class="pos">' + money(x.amount) + '</b></div></div>').join('') || empty('wallet', 'No money added yet')) + '</div></div>';
   };
 
   SCREENS.head = p => {
@@ -2003,7 +2019,7 @@
       '<div class="hero"><small>Total spent on ' + esc(h.name) + '</small><div class="big">' + money(headTotal(h.id)) + '</div><div class="sub"><span>From fund ' + money(fundT) + '</span>' + (pocT ? '<span>Own pocket ' + money(pocT) + '</span>' : '') + '</div></div>' +
       (wl.length ? '<div class="card"><h3>Work-wise total</h3>' + wl.map(w => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(w.work) + '</div><div class="s">' + pl(w.n, 'payment') + '</div></div><div class="end"><b>' + money(w.total) + '</b></div></div>').join('') + '</div>' : '') +
       (sp.length ? '<div class="card"><h3>Who was paid</h3>' + sp.sort((a, b) => b.paid - a.paid).map(x => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(x.who) + '</div><div class="s">' + esc(x.work) + (x.agreed > 0 ? ' · Agreed ' + money(x.agreed) : '') + '</div></div><div class="end"><b>' + money(x.paid) + '</b>' + (x.due !== null ? (x.due > 0.005 ? '<span class="pill warn">Due ' + money(x.due) + '</span>' : '<span class="pill">Fully paid</span>') : '') + '</div></div>').join('') + '</div>' : '') +
-      '<div class="card"><h3>All entries <small>Tap to change</small></h3>' + (l.map(x => '<div class="row ordrow" data-act="spendEdit" data-id="' + x.id + '"><div class="ico ' + (x.source === 'pocket' ? 'gold' : 'green') + '">' + ic('receipt') + '</div><div class="main"><div class="t">' + esc(x.work) + '</div><div class="s">' + (x.who ? esc(x.who) + ' · ' : '') + fmtDate(x.date) + ' · ' + esc(x.method) + '</div></div><div class="end"><b>' + money(x.amount) + '</b>' + (x.source === 'pocket' ? '<span class="pill warn">Own pocket</span>' : '') + '</div></div>').join('') || empty('receipt', 'No expenses yet', 'Tap "+ Add" to write the first one.')) + '</div>' +
+      '<div class="card"><h3>All entries <small>Tap to change</small></h3>' + (l.map(x => '<div class="row ordrow" data-act="spendEdit" data-id="' + x.id + '"><div class="ico ' + (x.source === 'pocket' ? 'gold' : 'green') + '">' + ic('receipt') + '</div><div class="main"><div class="t">' + esc(x.work) + '</div><div class="s">' + (x.who ? esc(x.who) + ' · ' : '') + billWhen(x) + ' · ' + esc(x.method) + '</div></div><div class="end"><b>' + money(x.amount) + '</b>' + (x.source === 'pocket' ? '<span class="pill warn">Own pocket</span>' : '') + '</div></div>').join('') || empty('receipt', 'No expenses yet', 'Tap "+ Add" to write the first one.')) + '</div>' +
       '<div class="btns" style="margin-bottom:10px"><button class="btn primary" data-act="headPdfAsk" data-id="' + h.id + '">' + ic('clip') + 'PDF of this head</button></div><div class="btns"><button class="btn ghost" data-act="headEdit" data-id="' + h.id + '">Rename this head</button>' + (l.length ? '' : '<button class="btn danger" data-act="headDel" data-id="' + h.id + '">Delete head</button>') + '</div></div>';
   };
 
@@ -2205,7 +2221,7 @@
     if (!invs.length) { toast('Add an investor first', 1); return; }
     const cur = d ? d.investorId : (investorId || invs[0].id);
     openSheet('<h2>' + (d ? 'Change investment' : 'Add money') + '</h2>' + sel('dp-inv', 'Investor', invs.map(i => [i.id, i.name]), cur) + fld('dp-amt', 'Amount (₹)', d ? d.amount : '', 'number', '0') + fld('dp-date', 'Date', d ? d.date : D.today(), 'date') + sel('dp-m', 'How was it paid?', METHODS.map(m => [m, m]), d ? d.method : 'Cash') + fld('dp-note', 'Note (optional)', d ? d.note : '', 'text') +
-      '<button class="btn primary block" data-act="depSave" data-id="' + (depId || '') + '">Save</button>' + (d ? '<button class="btn danger block" style="margin-top:8px" data-act="depDel" data-id="' + depId + '">Delete this entry</button>' : ''));
+      '<button class="btn primary block" data-act="depSave" data-id="' + (depId || '') + '">Save</button>' + (d ? '<button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="deposits" data-id="' + depId + '">🕒 তারিখ ও সময় বদলাও</button>' : '') + (d ? '<button class="btn danger block" style="margin-top:8px" data-act="depDel" data-id="' + depId + '">Delete this entry</button>' : ''));
   }
   function spendSheet(headId, id) {
     const s = id ? D.find('spends', id) : null, hs = D.state.heads, t = D.fundSummary();
@@ -2218,7 +2234,7 @@
       '<div class="hint" style="margin:-6px 0 10px">Money in hand now: ' + money(t.balance) + '. "Own pocket" is counted as expense but does not reduce the fund.</div>' +
       fld('sp-agr', 'Agreed total for this work (₹, optional)', s && s.agreed ? s.agreed : '', 'number', 'Fix price with this person') +
       fld('sp-note', 'Note (optional)', s ? s.note : '', 'text') +
-      '<button class="btn primary block" data-act="spSave" data-id="' + (id || '') + '">Save</button>' + (s ? '<button class="btn danger block" style="margin-top:8px" data-act="spDel" data-id="' + id + '">Delete this entry</button>' : ''));
+      '<button class="btn primary block" data-act="spSave" data-id="' + (id || '') + '">Save</button>' + (s ? '<button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="spends" data-id="' + id + '">🕒 তারিখ ও সময় বদলাও</button>' : '') + (s ? '<button class="btn danger block" style="margin-top:8px" data-act="spDel" data-id="' + id + '">Delete this entry</button>' : ''));
   }
   function headSheet(id) {
     const h = id ? D.find('heads', id) : null;
@@ -2338,7 +2354,7 @@
         (Object.keys(mm).length > 1 ? '<div class="card"><h3>By payment method</h3>' + Object.keys(mm).map(m => '<div class="kv"><span>' + esc(m) + '</span><b>' + money(mm[m]) + '</b></div>').join('') + '</div>' : '') +
         '<div class="card"><h3>' + pl(l.length, 'entry', 'entries') + ' · newest first</h3>' + (l.map(x => flow(x, out)).join('') || none(out ? 'No payments made in this period' : 'No money received in this period')) + '</div>';
     } else if (k === 'bought') {
-      title = 'Stock bought'; h = sumTop('Purchase value · ' + PERIOD[f], money(D.r2(D.sum(pur.map(p => p.total))))) + '<div class="card"><h3>' + pl(pur.length, 'purchase') + '</h3>' + (pur.map(pu => '<div class="row" data-act="purOpen" data-id="' + pu.id + '"><div class="main"><div class="t">' + esc(pu.vendorName) + '</div><div class="s">' + esc(pu.no) + ' · ' + fmtDate(pu.date) + ' · ' + pu.lines.map(l => esc(l.name)).join(', ') + '</div></div><div class="end"><b>' + money(pu.total) + '</b></div></div>').join('') || none('No purchases in this period')) + '</div>';
+      title = 'Stock bought'; h = sumTop('Purchase value · ' + PERIOD[f], money(D.r2(D.sum(pur.map(p => p.total))))) + '<div class="card"><h3>' + pl(pur.length, 'purchase') + '</h3>' + (pur.map(pu => '<div class="row" data-act="purOpen" data-id="' + pu.id + '"><div class="main"><div class="t">' + esc(pu.vendorName) + '</div><div class="s">' + esc(pu.no) + ' · ' + billWhen(pu) + ' · ' + pu.lines.map(l => esc(l.name)).join(', ') + '</div></div><div class="end"><b>' + money(pu.total) + '</b></div></div>').join('') || none('No purchases in this period')) + '</div>';
     } else if (k === 'expenses') {
       const l = pur.filter(p => p.extra > 0);
       title = 'Extra costs'; h = sumTop('Transport, food and others · ' + PERIOD[f], money(D.r2(D.sum(l.map(p => p.extra))))) + '<div class="card"><h3>' + pl(l.length, 'purchase') + ' with extra cost</h3>' + (l.map(p => '<div class="row" data-act="purOpen" data-id="' + p.id + '"><div class="main"><div class="t">' + esc((p.extras || []).filter(x => x.amount > 0).map(x => x.label || 'Extra').join(', ') || 'Extra cost') + '</div><div class="s">' + esc(p.no) + ' · ' + fmtDate(p.date) + '</div></div><div class="end"><b>' + money(p.extra) + '</b></div></div>').join('') || none('No extra costs in this period')) + '</div>';
@@ -2877,12 +2893,25 @@
       } catch (e) { toast(e.message, 1); }
     },
     buyDone() { closeSheet(); S.flt.stock = 'all'; tab('stock'); },
+    whenEdit(el) {
+      const k = el.dataset.k, r = D.find(k, el.dataset.id); if (!r) return;
+      const t = r.ts ? new Date(r.ts) : new Date(), hm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+      openSheet('<h2>তারিখ ও সময় বদলাও</h2><p class="mut" style="margin-bottom:10px">এখন: <b>' + esc(billWhen(r)) + '</b><br>বদলালে রিপোর্টের দিনের হিসাবও বদলে যাবে।</p>' +
+        '<div class="two"><div class="field"><label>তারিখ</label><input type="date" id="wh-d" max="' + D.today() + '" value="' + esc(r.date || D.today()) + '"></div><div class="field"><label>সময়</label><input type="time" id="wh-t" value="' + hm + '"></div></div>' +
+        '<div class="btns"><button class="btn ghost" data-act="confNo">বাতিল</button><button class="btn primary" data-act="whenSave" data-k="' + k + '" data-id="' + r.id + '">সেভ করো</button></div>');
+    },
+    whenSave(el) {
+      const k = el.dataset.k, r = D.find(k, el.dataset.id), old = r ? billWhen(r) : '';
+      const res = D.setWhen(k, el.dataset.id, ($('#wh-d') || {}).value, ($('#wh-t') || {}).value);
+      if (!res.ok) return toast(res.error, 1);
+      closeSheet(); toast('বদলে গেছে: ' + old + ' → ' + billWhen(D.find(k, el.dataset.id))); draw(true);
+    },
     purOpen(el) {
       const pu = D.find('purchases', el.dataset.id);
-      openSheet('<h2>' + pu.no + ' · ' + esc(pu.vendorName) + '</h2><p class="mut" style="margin-bottom:8px">' + fmtDate(pu.date) + '</p><div class="card" style="padding:8px 12px">' +
+      openSheet('<h2>' + pu.no + ' · ' + esc(pu.vendorName) + '</h2><p class="mut" style="margin-bottom:8px">' + billWhen(pu) + '</p><div class="card" style="padding:8px 12px">' +
         pu.lines.map(l => '<div class="kv"><span>' + esc(l.name) + ' × ' + qf(l.qty) + ' ' + l.unit + '</span><b>' + money(l.total) + '</b></div>').join('') +
         (pu.extra ? '<div class="kv"><span>Extra costs (paid by you)</span><b>' + money(pu.extra) + '</b></div>' : '') + '<div class="kv"><span>Real total cost</span><b>' + money(pu.total) + '</b></div><div class="kv"><span>Paid to seller</span><b>' + money(pu.paid) + '</b></div></div>' +
-        '<div class="btns"><button class="btn ghost" data-act="confNo">Close</button><button class="btn danger" data-act="purDel" data-id="' + pu.id + '">Delete</button></div>');
+        '<div class="btns"><button class="btn ghost" data-act="confNo">Close</button><button class="btn danger" data-act="purDel" data-id="' + pu.id + '">Delete</button></div><button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="purchases" data-id="' + pu.id + '">🕒 তারিখ ও সময় বদলাও</button>');
     },
     async purDel(el) {
       const id = el.dataset.id; closeSheet();
@@ -2901,11 +2930,11 @@
     packDone() { closeSheet(); S.flt.stock = 'product'; tab('stock'); },
     batchOpen(el) {
       const b = D.find('batches', el.dataset.id);
-      openSheet('<h2>' + esc(b.rawName) + ' · ' + fmtDate(b.date) + '</h2><div class="card" style="padding:8px 12px">' +
+      openSheet('<h2>' + esc(b.rawName) + ' · ' + billWhen(b) + '</h2><div class="card" style="padding:8px 12px">' +
         b.entries.map(e => '<div class="kv"><span>' + esc(e.name) + '</span><b>' + e.count + ' pcs</b></div>').join('') +
         '<div class="kv"><span>' + esc(b.rawName) + ' used</span><b>' + qf(b.rawUsed) + ' ' + b.rawUnit + '</b></div>' +
         b.packUsed.map(u => '<div class="kv"><span>' + esc(u.name) + ' used</span><b>' + qf(u.qty) + ' pcs</b></div>').join('') + '</div>' +
-        '<div class="btns"><button class="btn ghost" data-act="confNo">Close</button><button class="btn danger" data-act="batchUndo" data-id="' + b.id + '">Undo packing</button></div>');
+        '<div class="btns"><button class="btn ghost" data-act="confNo">Close</button><button class="btn danger" data-act="batchUndo" data-id="' + b.id + '">Undo packing</button></div><button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="batches" data-id="' + b.id + '">🕒 তারিখ ও সময় বদলাও</button>');
     },
     async batchUndo(el) {
       const id = el.dataset.id; closeSheet();

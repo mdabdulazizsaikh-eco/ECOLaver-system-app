@@ -406,7 +406,7 @@
       return { itemId: it.id, name: it.name, kind: it.kind, qty: l.qty, unit, qtyBase, total: r2(l.total), landed: r2(landed), perUnit: r4(landed / qtyBase) };
     });
     const pu = {
-      id: uid(), no, date: d.date || today(), ts: Date.now(), vendorId: vendor ? vendor.id : '', vendorName: market ? MARKET : (vendor ? vendor.name : from),
+      id: uid(), no, date: d.date || today(), ts: stamp(d.date), vendorId: vendor ? vendor.id : '', vendorName: market ? MARKET : (vendor ? vendor.name : from),
       orderId: vo ? vo.id : '', orderNo: vo ? vo.no : '', advanceUsed: vo ? vo.advance : 0, lines: out, items: r2(sub), extra: r2(extra), extras: (d.extras || []).filter(e => +e.amount > 0).map(e => ({ label: clean(e.label), amount: r2(+e.amount) })), total, paid: r2(paid), note: d.note || '', method: d.method || 'Cash'
     };
     state.purchases.push(pu);
@@ -569,7 +569,7 @@
     const no = state.settings.invoicePrefix + pad(state.counters.invoice++, 4);
     const cogs = r2(sum(lines.map(l => l.cost)));
     const inv = {
-      id: uid(), no, date: d.date || today(), ts: Date.now(), customerId: cust ? cust.id : '',
+      id: uid(), no, date: d.date || today(), ts: stamp(d.date), customerId: cust ? cust.id : '',
       customerName: cust ? cust.name : ((d.walkName || '').trim() || 'Walk-in customer'),
       customerPhone: cust ? cust.phone : '', lines, subtotal, discount: r2(discount), total, paid: r2(paid),
       method: d.method || 'Cash', advanceUsed, billBalance: r2(total - paid - advanceUsed), cogs, profit: r2(total - cogs),
@@ -906,8 +906,8 @@
     if (!find('investors', d.investorId)) throw new Error('Choose the investor');
     return { investorId: d.investorId, amount, date: d.date || today(), method: clean(d.method) || 'Cash', note: clean(d.note) };
   }
-  function addDeposit(d) { const x = Object.assign({ id: uid(), ts: Date.now() }, depositCheck(d)); state.deposits.push(x); save(); return x; }
-  function updateDeposit(id, d) { const x = find('deposits', id); if (!x) throw new Error('Not found'); Object.assign(x, depositCheck(d)); save(); return x; }
+  function addDeposit(d) { const x = Object.assign({ id: uid(), ts: Date.now() }, depositCheck(d)); x.ts = stamp(x.date); state.deposits.push(x); save(); return x; }
+  function updateDeposit(id, d) { const x = find('deposits', id); if (!x) throw new Error('Not found'); Object.assign(x, depositCheck(d)); x.ts = stamp(x.date, x.ts); save(); return x; }
   function deleteDeposit(id) { state.deposits = state.deposits.filter(x => x.id !== id); save(); }
   function addHead(name) {
     name = clean(name);
@@ -935,8 +935,8 @@
     return { headId: d.headId, work, who: clean(d.who), amount, date: d.date || today(), method: clean(d.method) || 'Cash',
       source: PAYSRC.includes(d.source) ? d.source : 'fund', agreed: Math.max(r2(+d.agreed || 0), 0), note: clean(d.note) };
   }
-  function addSpend(d) { const x = Object.assign({ id: uid(), ts: Date.now() }, spendCheck(d)); state.spends.push(x); save(); return x; }
-  function updateSpend(id, d) { const x = find('spends', id); if (!x) throw new Error('Not found'); Object.assign(x, spendCheck(d)); save(); return x; }
+  function addSpend(d) { const x = Object.assign({ id: uid(), ts: Date.now() }, spendCheck(d)); x.ts = stamp(x.date); state.spends.push(x); save(); return x; }
+  function updateSpend(id, d) { const x = find('spends', id); if (!x) throw new Error('Not found'); Object.assign(x, spendCheck(d)); x.ts = stamp(x.date, x.ts); save(); return x; }
   function deleteSpend(id) { state.spends = state.spends.filter(x => x.id !== id); save(); }
 
   /* money position up to a date (default: everything) */
@@ -1101,12 +1101,33 @@
     return { profit: r2(profit), reinvestPct, reinvest, pool, rows, total: partnerTotals().all };
   }
   function saveDistribution(d, label) { P().distributions.push({ id: uid(), ts: Date.now(), date: today(), label: label || '', profit: d.profit, reinvestPct: d.reinvestPct, reinvest: d.reinvest, pool: d.pool, rows: d.rows }); P().reinvestPct = d.reinvestPct; save(); }
+  /* a record's time: today = right now; another day = that day at the current clock time (or keep the old clock time when editing) */
+  function stamp(date, old) {
+    const base = old ? new Date(old) : new Date();
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return old || Date.now();
+    const p = date.split('-');
+    return new Date(+p[0], +p[1] - 1, +p[2], base.getHours(), base.getMinutes(), base.getSeconds()).getTime();
+  }
+  /* change the date and time of a saved record (bill, purchase, packing, expense, investment) */
+  const WHEN_KINDS = ['invoices', 'purchases', 'batches', 'spends', 'deposits'];
+  function setWhen(kind, id, date, time) {
+    if (!WHEN_KINDS.includes(kind)) return { ok: false, error: 'Not allowed' };
+    const r = find(kind, id);
+    if (!r) return { ok: false, error: 'Not found' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return { ok: false, error: 'Date is not right' };
+    const t = /^\d{1,2}:\d{2}$/.test(time || '') ? time.split(':') : ['0', '0'], p = date.split('-');
+    const ts = new Date(+p[0], +p[1] - 1, +p[2], +t[0], +t[1]).getTime();
+    if (isNaN(ts)) return { ok: false, error: 'Date is not right' };
+    if (ts > Date.now() + 60000) return { ok: false, error: 'The future cannot be used' };
+    r.date = date; r.ts = ts; save();
+    return { ok: true };
+  }
   function saveSettings(s) { Object.assign(state.settings, s); save(); }
 
   const DB = {
     digits, issueCard, revokeCard, memberPct, UNITS, MARKET, load, save, uid, today, r2, r3, r4, sum, conv, compat, money, qtyFmt, localDate, nk, clean,
     get state() { return state; }, get lastError() { return lastError; }, get notice() { return notice; },
-    item, find, rawItems, findRaw, places, addPerson, updatePerson, removePerson, payment, deleteLedgerEntry,
+    stamp, setWhen, item, find, rawItems, findRaw, places, addPerson, updatePerson, removePerson, payment, deleteLedgerEntry,
     updateItem, addItem, cashFlow, addInvestor, updateInvestor, removeInvestor, addDeposit, updateDeposit, deleteDeposit, addHead, renameHead, removeHead, addSpend, updateSpend, deleteSpend, fundSummary, fundStatement, specialists, removeItem, stockAdjust, purchase, deletePurchase, packGroups, rawsWithPacks, packetCost, packPlan, pack, undoBatch, suggest,
     discountInvoice, setLow, stockStatus, rawStockRows, dayReport, addNote, removeNote, undoBatch2: undoBatch, stockIssues, vendorOrder, cancelVendorOrder, deleteVendorOrder, invoice, voidInvoice, deleteInvoice, order, cancelOrder, deleteOrder, movements, totals, lastDays, report,
     partnerTotals, addMember, setMembers, removeMember, extraCalc, applyExtra, distribute, saveDistribution,
