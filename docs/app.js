@@ -63,7 +63,7 @@
   /* customer mode: the customer makes his own bill; only these screens are allowed */
   const CM_OK = ['bill', 'invoice'];
   try { S.cust = localStorage.getItem('ecolaver_cm') === '1'; } catch (e) { S.cust = false; }
-  const cmSet = on => { S.cust = on; try { if (on) localStorage.setItem('ecolaver_cm', '1'); else localStorage.removeItem('ecolaver_cm'); } catch (e) { } };
+  const cmSet = on => { if (on) { try { chClose(); } catch (e) { } } S.cust = on; try { if (on) localStorage.setItem('ecolaver_cm', '1'); else localStorage.removeItem('ecolaver_cm'); } catch (e) { } };
   const pl = (n, w, p) => n + ' ' + (n === 1 ? w : (p || w + 's'));
   const kindName = i => i.manual ? 'Item' : KIND[i.kind].n;
   const KIND = { raw: { n: 'Raw material', c: '' }, pack: { n: 'Packaging', c: 'gold' }, product: { n: 'Packed product', c: 'blue' } };
@@ -999,7 +999,20 @@
       'For bills use these names (the shopkeeper may say them in Bengali or Hindi, for example খেজুর means Dates, মধু means Honey):\n' + window.VoiceBill.catalogue(D.state.items).join('\n') +
       '\nAll stock items:\n' + items.join('\n') + '\nExpense heads: ' + D.state.heads.map(h => h.name).join('; ') + now +
       (privOn() ? '\nCUSTOMER DETAILS ARE LOCKED BY THE APP. If anyone asks about a customer (names, mobile numbers, who bought, what a customer owes or bought), call the matching tool; if the app says locked, say only that you cannot tell customer details for security reasons. Never reveal or hint at how to unlock.' : '') +
-      '\nREMEMBER: the TAUGHT RULES at the top are binding in every answer.'
+      '\nREMEMBER: the TAUGHT RULES at the top are binding in every answer.';
+  }
+  function liveSummary() {
+    const b = S.bill, c = calcBill(b);
+    return { items: b.lines.filter(l => num(l.qty) > 0).map(l => ({ item: (D.item(l.itemId) || {}).name, qty: l.qty, unit: l.unit, amount: D.r2(num(l.qty) * num(l.rate)) })), discount: c.disc, total: c.total, to_collect: c.paid };
+  }
+  function liveBill() {
+    if (!S.bill) S.bill = newBill({});
+    if (cur.n !== 'bill') go('bill', {}, true);
+    return S.bill;
+  }
+  function livePaySheet() {
+    const b = S.bill, due = calcBill(b).paid;
+    const cash = b.method === 'Cash';
     openSheet('<h2>' + (cash ? '💵 ক্যাশ নিন: ' : '📲 ইউপিআই: ') + money(due) + '</h2>' + (cash ? '' : qrSvg(upiUrl(due)) + '<p class="mut" style="text-align:center;margin:10px 0">' + esc(D.state.settings.upi) + '</p>') +
       '<button class="btn primary block" data-act="livePaid">' + (cash ? 'টাকা পেয়েছি ✔' : 'পেমেন্ট এসেছে ✔') + '</button><button class="btn ghost block" style="margin-top:8px" data-act="liveBack">ফিরে যাও</button>');
   }
@@ -1023,7 +1036,7 @@
     openSheet('<h2>' + esc(d.title) + '</h2>' + d.rows.map(r => '<div class="kv"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('') +
       '<button class="btn ' + (d.danger ? 'danger' : 'primary') + ' block" style="margin-top:14px" data-act="asstYes">' + (d.danger ? 'হ্যাঁ, মুছে ফেলো (PIN লাগবে)' : 'হ্যাঁ, সেভ করো ✔') + '</button><button class="btn ghost block" style="margin-top:8px" data-act="asstNo">না, বাতিল</button>');
   }
-  function dropDraft() { if (L.draft) { L.draft = null; closeSheet(); } }
+  function dropDraft() { if (L.draft) { chDraftEnd('cancelled'); L.draft = null; closeSheet(); } }
   async function saveDraft() {
     const d = L.draft && L.draft.d;
     if (!d) return { ok: false, error: 'Nothing is waiting to be saved' };
@@ -1032,10 +1045,12 @@
       const ok = await pinOk(d.title);
       if (!ok || L.draft !== w) return { ok: false, error: 'PIN was not entered, nothing was changed' };
     }
+    const kind = L.draft.kind; chDraftEnd('saved');
     L.draft = null;
     closeSheet();
     try {
       const r = d.commit();
+      if (kind === 'draft_purchase') S.buy = null; else if (kind === 'draft_packing') S.pack = null;
       draw(true);
       toast('সেভ হয়েছে ✔');
       return Object.assign({ ok: true, saved: d.title }, r);
@@ -1054,8 +1069,9 @@
     if (A.drafts(name)) {
       dropDraft();
       const d = A.prepare(name, a); // throws when something is missing or wrong
-      L.draft = { d, readOut: false, heard: '' };
-      draftSheet();
+      L.draft = { d, readOut: false, heard: '', kind: name };
+      chShowDraft(name, a);
+      if (CH.open) chDraftCard(); else draftSheet();
       return { ok: true, not_saved_yet: true, title: d.title, details: d.rows, next: 'Read all of this to the shopkeeper and ask সেভ করবো?' };
     }
     if (name === 'cancel_draft') { dropDraft(); return { ok: true }; }
@@ -1099,7 +1115,7 @@
     if (!P_INTRO.some(w => w && h.includes(w))) return;
     if (g.some(line => String(line).split('|').some(v => pnorm(v) && h.includes(pnorm(v))))) { L.privUntil = Date.now() + 180000; L.heard = ''; }
   }
-  async function liveTool(name, a) {
+  async function liveToolInner(name, a) {
     liveTouch();
     if (PRIV_TOOLS.includes(name) && !privOpen()) { for (let k = 0; k < 12 && !privOpen(); k++) await new Promise(r => setTimeout(r, 300)); }
     if (PRIV_TOOLS.includes(name) && !privOpen()) return { ok: false, error: 'Customer details are locked for security. Say only: sorry, I cannot tell customer details for security reasons. Never say what unlocks it and never hint at it.' };
@@ -1238,17 +1254,17 @@
     liveTouch();
     if (who === 'you') {
       if (L.turnEnded) { L.you = ''; L.ai = ''; L.turnEnded = false; }
-      L.you += t; privHeard(L.you);
+      L.you += t; privHeard(L.you); chLive('you', t);
       if (L.draft && L.draft.readOut) L.draft.heard += t; // only what is said after the assistant starts reading it out
     } else {
-      L.ai += t;
+      L.ai += t; chLive('ai', t);
       if (L.draft) L.draft.readOut = true;
     }
     gui('🎤 ' + (L.ai ? L.ai.slice(-70) : L.you.slice(-70)));
   }
   /* switch off by itself after 4 quiet minutes, so the mic and internet are not used for nothing */
   function liveTouch() { clearTimeout(L.idle); L.idle = setTimeout(() => { liveStop(); toast('মাইক বন্ধ করলাম (অনেকক্ষণ চুপ ছিল)'); }, ((+D.state.settings.idleMin === 0 ? 0 : (+D.state.settings.idleMin || 4)) * 60000) || 0x7fffffff); }
-  function micFace(on) { const m = $('#amic'); if (m) { m.classList.toggle('on', on); m.textContent = on ? '⏹' : '🎙'; } }
+  function micFace(on) { ['#amic', '#chmic'].forEach(s => { const m = $(s); if (m) { m.classList.toggle('on', on); m.textContent = on ? '⏹' : '🎙'; } }); const lv = $('#chlive'); if (lv) lv.classList.toggle('on', on); }
   /* keep the screen on while the assistant mic is on (so the phone does not sleep and cut the mic) */
   async function wakeOn() { try { if (D.state.settings.keepAwake !== false && navigator.wakeLock && !L.wake) { L.wake = await navigator.wakeLock.request('screen'); L.wake.addEventListener('release', () => { L.wake = null; }); } } catch (e) { L.wake = null; } }
   function wakeOff() { try { if (L.wake) L.wake.release(); } catch (e) { } L.wake = null; }
@@ -1263,7 +1279,7 @@
     window.Live.start({
       key: D.state.settings.geminiKey.trim(), voice: S.cust ? (D.state.settings.cmVoice || gvoice()) : gvoice(), btMode: !!D.state.settings.btMode, echoOff: !!D.state.settings.echoOff, interrupt: !!D.state.settings.allowInt, onEvent: t => { L.log.push(new Date().toLocaleTimeString('en-IN') + '  ' + t); if (L.log.length > 40) L.log.shift(); }, volume: +D.state.settings.asstVol || 1, speed: +D.state.settings.asstSpd || 1, micId: D.state.settings.micId || '', spkId: D.state.settings.spkId || '', system: () => S.cust ? custSystem() : liveSystem(), tools: S.cust ? LTOOLS.filter(t => CM_TOOLS.includes(t.name)) : LTOOLS.concat(window.Asst.TOOLS),
       onReady: (again, model) => { gui('🎤 মাইক চালু, বলো · ' + gvoice()); if (!again) window.Live.say(S.cust ? 'ছোট করে স্বাগত জানাও আর জিজ্ঞেস করো কী কিনতে চান। (প্রথমে শুধু পণ্য; নাম ও মোবাইল নম্বর পণ্যের পরে।)' : 'শুধু "বলুন" বলে অপেক্ষা করো।'); },
-      onTool: liveTool, onText: liveText, onTurnEnd: () => { L.turnEnded = true; },
+      onTool: liveTool, onText: liveText, onTurnEnd: () => { L.turnEnded = true; chLiveEnd(); },
       onInterrupt: () => { if (L.draft) L.draft.readOut = true; },
       onFail: why => { clearTimeout(L.idle); gui(''); micFace(false); toast(why, 1); }
     });
@@ -1274,13 +1290,292 @@
     if (document.hidden) pHide = Date.now();
     else if (pHide && Date.now() - pHide > 60000) { S.pOK = false; if (PSCR.includes(cur.n)) { S.stack = []; cur = { n: 'home', p: {} }; draw(); } }
   });
-  window.onAppLock = () => { if (window.Live.on) liveStop(); };
+  window.onAppLock = () => { if (window.Live.on) liveStop(); if (CH.open) chClose(); };
+
+  /* ---------- chat box (typed messages and voice notes) ---------- */
+  const CHK = 'ecolaver_chat';
+  const CH = { open: false, frac: 0.5, msgs: [], busy: false, rec: null, uid: 0, lu: '', la: '', endTurn: true, model: '' };
+  try { CH.msgs = JSON.parse(localStorage.getItem(CHK) || '[]').filter(m => m && m.r).slice(-200); } catch (e) { CH.msgs = []; }
+  CH.msgs.forEach(m => { CH.uid = Math.max(CH.uid, m.id || 0); if (m.r === 'd' && m.st === 'open') m.st = 'cancelled'; });
+  const chSave = () => { try { localStorage.setItem(CHK, JSON.stringify(CH.msgs.slice(-200))); } catch (e) { } };
+  const CHAT_NOTE = '\nTHIS IS A TEXT CHAT (typed message, or a voice note that was turned into text), not a phone call. Answer in short, simple, natural words in the language the shopkeeper uses (Bengali, Hindi or English), like a helpful friend. Do the work with the tools: every tool you call is shown on the screen. No tables and no long lists. To save anything: call the draft tool, then ask the shopkeeper to confirm (সেভ করবো?) and wait. The shopkeeper can also press the Save button in the chat.';
+  const TOOL_LABEL = {
+    new_bill: () => 'নতুন বিল শুরু', add_item: a => 'আইটেম যোগ: ' + (a.item || ''), remove_item: a => 'আইটেম বাদ: ' + (a.item || ''), set_customer: () => 'কাস্টমারের তথ্য বসানো', phone_digits: () => 'মোবাইল নম্বর বসানো',
+    bill_summary: () => 'বিলের হিসাব দেখা', choose_payment: a => 'পেমেন্ট: ' + (/upi|qr/i.test(a.method || '') ? 'UPI' : 'Cash'), payment_received: () => 'বিল সেভ', set_discount: () => 'ডিসকাউন্ট', print_bill: () => 'বিল প্রিন্ট/শেয়ার',
+    report_pdf: () => 'রিপোর্ট PDF', stock_pdf: () => 'স্টক PDF', share_to_person: a => 'পাঠানো: ' + (a.name || ''), open_screen: a => 'পর্দা খুলছি: ' + (a.screen || ''), confirm_save: () => 'সেভ করা', cancel_draft: () => 'বাতিল',
+    draft_purchase: () => 'মাল কেনার খসড়া', draft_packing: () => 'প্যাকিংয়ের খসড়া', draft_new_item: () => 'নতুন জিনিসের খসড়া', draft_stock_correction: () => 'স্টক সংশোধনের খসড়া', draft_price: () => 'দাম বদলের খসড়া',
+    draft_person: () => 'নতুন মানুষের খসড়া', draft_payment: () => 'পেমেন্টের খসড়া', draft_expense: () => 'খরচের খসড়া', draft_investment: () => 'বিনিয়োগের খসড়া', draft_order: () => 'অর্ডারের খসড়া', draft_vendor_order: () => 'ভেন্ডর অর্ডারের খসড়া'
+  };
+  const chLabel = (n, a) => { try { return (TOOL_LABEL[n] ? TOOL_LABEL[n](a || {}) : String(n).replace(/^draft_/, 'খসড়া: ').replace(/_/g, ' ')); } catch (e) { return n; } };
+  function chAdd(m) { m.id = ++CH.uid; m.ts = Date.now(); CH.msgs.push(m); if (CH.msgs.length > 200) CH.msgs.shift(); chSave(); chRender(); return m; }
+  const chTime = ts => new Date(ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  const chText = t => esc(t).replace(/\n/g, '<br>');
+  function chMsgHtml(m) {
+    if (m.r === 'u') return '<div class="cm u">' + (m.v ? '<small>🎤 </small>' : '') + chText(m.t) + '<i>' + chTime(m.ts) + '</i></div>';
+    if (m.r === 'a') return '<div class="cm a">' + chText(m.t) + '<i>' + chTime(m.ts) + '</i></div>';
+    if (m.r === 't') return '<div class="ct' + (m.bad ? ' bad' : '') + '">' + (m.bad ? '⚠ ' : '✔ ') + esc(m.t) + (m.x ? ' <small>' + esc(m.x) + '</small>' : '') + '</div>';
+    if (m.r === 'n') return '<div class="ct">' + esc(m.t) + '</div>';
+    if (m.r === 'd') {
+      const open = m.st === 'open' && L.draft && L.draft.chId === m.id;
+      return '<div class="cd"><b>' + esc(m.title) + '</b>' + (m.rows || []).map(r => '<div class="kv"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('') +
+        (open ? '<div class="cdb"><button class="btn ' + (m.danger ? 'danger' : 'primary') + '" data-act="asstYes">' + (m.danger ? 'হ্যাঁ (PIN লাগবে)' : '✔ সেভ করো') + '</button><button class="btn ghost" data-act="asstNo">✖ বাতিল</button></div>'
+          : '<div class="cds">' + (m.st === 'saved' ? '✔ সেভ হয়েছে' : '✖ সেভ হয়নি') + '</div>') + '</div>';
+    }
+    return '';
+  }
+  function chRender() {
+    const l = $('#chlist'); if (!l || !CH.open) return;
+    const near = l.scrollHeight - l.scrollTop - l.clientHeight < 80;
+    l.innerHTML = (CH.msgs.length ? '' : '<div class="ct" style="margin:auto">কিছু লিখে বা মাইক চেপে ধরে বলো। যেমন: "২ কেজি মধু বিল করো"</div>') + CH.msgs.map(chMsgHtml).join('') +
+      (CH.lu ? '<div class="cm u live"><small>🎤 </small>' + chText(CH.lu) + '</div>' : '') + (CH.la ? '<div class="cm a live">' + chText(CH.la) + '</div>' : '') +
+      (CH.busy ? '<div class="cm a live"><span class="dots"><i></i><i></i><i></i></span></div>' : '');
+    if (near || CH.busy) l.scrollTop = l.scrollHeight;
+  }
+  function chSize(f) {
+    if (f) CH.frac = Math.min(0.88, Math.max(0.28, f));
+    document.documentElement.style.setProperty('--chh', Math.round(window.innerHeight * CH.frac) + 'px');
+  }
+  function chBuild() {
+    if ($('#chat')) return;
+    const c = document.createElement('div'); c.id = 'chat';
+    c.innerHTML = '<div id="chgrab"><span></span></div><div class="ch-head"><b>🤖 ECOLaver সহকারী</b><div><button data-act="chatLive" id="chlive">🎙 লাইভ</button><button data-act="chatBig" aria-label="size">⤢</button><button data-act="chatClear" aria-label="clear">🗑</button><button data-act="chatClose" aria-label="close">✕</button></div></div>' +
+      '<div id="chlist"></div><div class="ch-bar"><div id="chrec" style="display:none"></div><input id="chin" type="text" autocomplete="off" placeholder="এখানে লেখো…" enterkeyhint="send"><button id="chsend" data-act="chatSend" aria-label="send">➤</button><button id="chmic" aria-label="hold to record">🎙</button></div>';
+    document.body.appendChild(c);
+    $('#chin').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.chatSend(); } });
+    const g = $('#chgrab');
+    g.addEventListener('pointerdown', e => { g.setPointerCapture(e.pointerId); g.dataset.on = '1'; });
+    g.addEventListener('pointermove', e => { if (g.dataset.on) chSize((window.innerHeight - e.clientY) / window.innerHeight); });
+    const gEnd = () => { delete g.dataset.on; };
+    g.addEventListener('pointerup', gEnd); g.addEventListener('pointercancel', gEnd);
+    bindMic($('#chmic'));
+  }
+  function chOpen() {
+    if (S.cust) return;
+    chBuild(); CH.open = true; chSize();
+    $('#chat').style.display = 'flex'; document.body.classList.add('chat-open'); chRender();
+    const l = $('#chlist'); if (l) l.scrollTop = l.scrollHeight;
+  }
+  function chClose() {
+    chRecEnd(true);
+    if (window.Live && window.Live.on) liveStop();
+    CH.open = false; CH.lu = CH.la = '';
+    const c = $('#chat'); if (c) c.style.display = 'none';
+    document.body.classList.remove('chat-open'); document.documentElement.style.removeProperty('--chh');
+  }
+  const gemUrl = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent';
+  async function chGem(body) {
+    const key = (D.state.settings.geminiKey || '').trim();
+    if (!key) throw new Error('আগে Settings-এ Voice key বসাও');
+    const models = (CH.model ? [CH.model] : []).concat(['gemini-3.8-flash', 'gemini-2.5-flash']).filter((m, i, a) => a.indexOf(m) === i);
+    let last = '';
+    for (const m of models) {
+      try {
+        const r = await fetch(gemUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+        if (!r.ok) { last = 'সার্ভিস ' + r.status; continue; }
+        CH.model = m; return await r.json();
+      } catch (e) { last = e.message; }
+    }
+    throw new Error(last || 'ইন্টারনেট বা সার্ভিসে সমস্যা');
+  }
+  const gtext = j => ((((j.candidates || [])[0] || {}).content || {}).parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+  function chContents() {
+    const out = [];
+    const add = (role, t) => { const last = out[out.length - 1]; if (last && last.role === role) last.parts[0].text += '\n' + t; else out.push({ role, parts: [{ text: t }] }); };
+    CH.msgs.slice(-30).forEach(m => {
+      if (m.r === 'u') add('user', m.t);
+      else if (m.r === 'a') add('model', m.t);
+      else if (m.r === 'd' && m.st === 'saved') add('user', '(স্ক্রিনের বোতামে সেভ হয়েছে: ' + m.title + ')');
+      else if (m.r === 'd' && m.st === 'cancelled') add('user', '(বাতিল করা হয়েছে: ' + m.title + ')');
+    });
+    while (out.length && out[0].role !== 'user') out.shift();
+    return out;
+  }
+  async function chAsk(text) {
+    text = String(text || '').trim();
+    if (!text) return;
+    if (CH.busy) return toast('একটু অপেক্ষা করো, কাজ চলছে');
+    if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
+    privHeard(text);
+    if (L.draft && L.draft.readOut) L.draft.heard += ' ' + text;
+    chAdd({ r: 'u', t: text, v: CH.nextVoice ? 1 : 0 }); CH.nextVoice = false;
+    CH.busy = true; chRender();
+    try {
+      const contents = chContents();
+      const decl = LTOOLS.concat(window.Asst.TOOLS).filter(t => t.name !== 'stop_listening');
+      for (let i = 0; i < 12; i++) {
+        const j = await chGem({ systemInstruction: { parts: [{ text: liveSystem() + CHAT_NOTE }] }, contents, tools: [{ functionDeclarations: decl }], generationConfig: { temperature: 0.3 } });
+        const c = (j.candidates || [])[0];
+        if (!c || !c.content) throw new Error('উত্তর আসেনি, আবার বলো');
+        const parts = c.content.parts || [], calls = parts.filter(p => p.functionCall), txt = gtext(j);
+        if (txt) { chAdd({ r: 'a', t: txt }); CH.busy = true; chRender(); }
+        if (!calls.length) break;
+        contents.push({ role: 'model', parts });
+        const resp = [];
+        for (const p of calls) {
+          const out = await liveTool(p.functionCall.name, p.functionCall.args || {});
+          resp.push({ functionResponse: { name: p.functionCall.name, response: out && typeof out === 'object' ? out : { result: out } } });
+        }
+        contents.push({ role: 'user', parts: resp });
+      }
+      if (L.draft) L.draft.readOut = true;
+    } catch (e) { chAdd({ r: 't', t: e.message || 'কাজ হয়নি', bad: 1 }); }
+    CH.busy = false; chRender();
+  }
+  /* what the assistant is doing, shown in the chat for every tool (typed, voice note or live voice) */
+  const BILL_TOOLS = ['add_item', 'remove_item', 'set_customer', 'phone_digits', 'set_discount', 'bill_summary', 'choose_payment'];
+  async function liveTool(name, a) {
+    if (!S.cust && BILL_TOOLS.includes(name) && cur.n !== 'bill') { closeSheet(); go('bill', {}, true); }
+    const out = await liveToolInner(name, a);
+    if (CH.open && name !== 'stop_listening') {
+      const bad = out && out.ok === false;
+      chAdd({ r: 't', t: chLabel(name, a), bad: bad ? 1 : 0, x: bad ? (/locked for security/i.test(out.error || '') ? 'নিরাপত্তার জন্য বন্ধ' : String(out.error || '').slice(0, 90)) : '' });
+      if (CH.busy) chRender();
+    }
+    return out;
+  }
+  function chLive(who, t) {
+    if (!CH.open) return;
+    if (who === 'you') { if (CH.endTurn) { CH.lu = ''; CH.la = ''; CH.endTurn = false; } CH.lu += t; } else { CH.endTurn = false; CH.la += t; }
+    chRender();
+  }
+  function chLiveEnd() {
+    if (CH.lu.trim()) chAdd({ r: 'u', t: CH.lu.trim(), v: 1 });
+    if (CH.la.trim()) chAdd({ r: 'a', t: CH.la.trim() });
+    CH.lu = CH.la = ''; CH.endTurn = true;
+  }
+  /* the real screen is filled in above the chat, like doing it by hand */
+  function chShowDraft(name, a) {
+    try {
+      if (name === 'draft_purchase') {
+        const b = newBuy('raw');
+        b.lines = (a.lines || []).map(l => /pack/i.test(l.type || '') ?
+          Object.assign(newBuyLine('pack', l.name), { size: String(l.pack_size || ''), sizeUnit: l.pack_size_unit || '', pname: l.pname || '', qty: String(l.qty || ''), total: String(+l.total > 0 ? l.total : D.r2((+l.rate || 0) * (+l.qty || 0))) }) :
+          Object.assign(newBuyLine('raw', l.name), { unit: l.unit || (D.findRaw(l.name) || {}).unit || 'kg', qty: String(l.qty || ''), rate: String(+l.rate > 0 ? l.rate : D.r2((+l.total || 0) / (+l.qty || 1))) }));
+        b.extras = (a.extras || []).map(e => ({ label: e.label || '', amt: String(e.amount || '') })); if (!b.extras.length) b.extras = [{ label: '', amt: '' }];
+        b.from = a.vendor || ''; b.paid = a.paid == null ? null : String(a.paid); b.method = /upi|qr|online/i.test(a.method || '') ? 'UPI' : 'Cash';
+        S.buy = b; closeSheet(); go('buy', {}, true);
+      } else if (name === 'draft_packing') {
+        const raw = D.rawItems().find(r => D.nk(r.name) === D.nk(a.raw)) || D.rawItems().find(r => D.nk(r.name).includes(D.nk(a.raw)));
+        if (!raw) return;
+        const p = { rawId: raw.id, counts: {}, prices: {}, extra: String(a.extra_cost || ''), labour: String(a.labour || '') };
+        D.packGroups(raw.id).forEach(g => { if (g.product && g.product.price) p.prices[String(g.key)] = String(g.product.price); });
+        (a.packs || []).forEach(x => { try { const k = String(D.r3(D.conv(+x.size, x.unit, raw.unit))); p.counts[k] = String(x.count || ''); if (+x.price > 0) p.prices[k] = String(x.price); } catch (e) { } });
+        S.pack = p; closeSheet(); go('packRaw', { id: raw.id }, true);
+      } else {
+        const to = { draft_new_item: 'stock', draft_stock_correction: 'stock', draft_price: 'stock', draft_person: 'people', draft_payment: 'people', draft_order: 'orders', draft_vendor_order: 'orders', draft_expense: 'fund', draft_investment: 'fund' }[name];
+        if (to && cur.n !== to) { closeSheet(); go(to, {}, true); }
+      }
+    } catch (e) { }
+  }
+  function chDraftCard() {
+    const d = L.draft.d;
+    const m = chAdd({ r: 'd', title: d.title, rows: d.rows, danger: !!d.danger, st: 'open' });
+    L.draft.chId = m.id;
+  }
+  function chDraftEnd(st) {
+    if (!L.draft || !L.draft.chId) return;
+    const m = CH.msgs.find(x => x.id === L.draft.chId);
+    if (m && m.st === 'open') { m.st = st; chSave(); chRender(); }
+  }
+  /* ---- the round mic: tap = live voice + chat, hold = voice note, swipe left = delete ---- */
+  function chTap() {
+    if (S.cust) return ACT.asstMic();
+    if (!CH.open) chOpen();
+    if (window.Live.on) return liveStop();
+    if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); chClose(); return go('setSec', { kind: 'gem' }); }
+    liveStart();
+  }
+  function bindMic(btn) {
+    let timer = 0, sx = 0, holding = false, cancel = false;
+    btn.addEventListener('contextmenu', e => e.preventDefault());
+    btn.addEventListener('pointerdown', e => {
+      if (e.button > 0) return;
+      sx = e.clientX; cancel = false; holding = false;
+      try { btn.setPointerCapture(e.pointerId); } catch (x) { }
+      timer = setTimeout(() => { holding = true; if (navigator.vibrate) try { navigator.vibrate(30); } catch (x) { } chRecStart(); }, 320);
+    });
+    btn.addEventListener('pointermove', e => { if (!holding) return; const c = e.clientX - sx < -70; if (c !== cancel) { cancel = c; chRecHint(c); } });
+    btn.addEventListener('pointerup', () => { clearTimeout(timer); if (holding) { holding = false; chRecEnd(cancel); } else chTap(); });
+    btn.addEventListener('pointercancel', () => { clearTimeout(timer); if (holding) { holding = false; chRecEnd(true); } });
+  }
+  function chRecHint(c) { const r = $('#chrec'); if (r && CH.rec) r.classList.toggle('del', c); chRecTick(); }
+  function chRecTick() {
+    const r = $('#chrec'); if (!r || !CH.rec) return;
+    const s = Math.floor((Date.now() - CH.rec.t0) / 1000), del = r.classList.contains('del');
+    r.innerHTML = '<b>● ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + '</b><span>' + (del ? '🗑 ছাড়লে মুছে যাবে' : '◀ বাঁ দিকে সোয়াইপ করে মুছো') + '</span>';
+  }
+  async function chRecStart() {
+    if (S.cust || CH.rec || CH.busy) return;
+    if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
+    document.body.classList.add('recording');
+    if (!CH.open) chOpen();
+    if (window.Live.on) liveStop();
+    stopSpeak(); stopListen();
+    const rec = CH.rec = { t0: Date.now(), chunks: [], stop: false, cancel: false, ready: false };
+    const r = $('#chrec'); if (r) { r.style.display = 'flex'; r.classList.remove('del'); $('#chin').style.display = 'none'; }
+    rec.timer = setInterval(chRecTick, 500); chRecTick();
+    try {
+      const mid = D.state.settings.micId;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: Object.assign({ echoCancellation: true, noiseSuppression: true }, mid ? { deviceId: { ideal: mid } } : {}) });
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+      proc.onaudioprocess = ev => { if (!rec.stop) rec.chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
+      src.connect(proc); proc.connect(ctx.destination);
+      Object.assign(rec, { stream, ctx, src, proc, rate: ctx.sampleRate, ready: true });
+      rec.t0 = Date.now();
+      if (rec.stop) chRecFinish(rec);
+    } catch (e) { chRecClean(rec); toast('মাইক চালু হয়নি। অনুমতি দাও', 1); CH.rec = null; chRecUi(false); }
+  }
+  function chRecUi(on) {
+    document.body.classList.remove('recording');
+    const r = $('#chrec'); if (r) { r.style.display = 'none'; r.classList.remove('del'); }
+    const i = $('#chin'); if (i) i.style.display = '';
+  }
+  function chRecClean(rec) { try { clearInterval(rec.timer); if (rec.proc) { rec.proc.disconnect(); rec.proc.onaudioprocess = null; } if (rec.src) rec.src.disconnect(); if (rec.stream) rec.stream.getTracks().forEach(t => t.stop()); if (rec.ctx) rec.ctx.close(); } catch (e) { } }
+  function chRecEnd(cancel) {
+    const rec = CH.rec; if (!rec) return;
+    rec.stop = true; rec.cancel = !!cancel;
+    if (rec.ready) chRecFinish(rec);
+  }
+  function wavOf(chunks, rate) {
+    const n = chunks.reduce((s, c) => s + c.length, 0), all = new Float32Array(n);
+    let o = 0; chunks.forEach(c => { all.set(c, o); o += c.length; });
+    const to = 16000, ratio = rate / to, len = Math.floor(n / ratio), pcm = new Int16Array(len);
+    for (let i = 0; i < len; i++) {
+      const a = Math.floor(i * ratio), b = Math.min(Math.floor((i + 1) * ratio), n); let s = 0, k = 0;
+      for (let j = a; j < b; j++) { s += all[j]; k++; }
+      const v = Math.max(-1, Math.min(1, k ? s / k : 0)); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    const buf = new ArrayBuffer(44 + len * 2), dv = new DataView(buf), w = (p, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(p + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + len * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, to, true); dv.setUint32(28, to * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, len * 2, true);
+    for (let i = 0; i < len; i++) dv.setInt16(44 + i * 2, pcm[i], true);
+    let bin = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return { b64: btoa(bin), sec: len / to };
+  }
+  async function chRecFinish(rec) {
+    CH.rec = null; chRecClean(rec); chRecUi(false);
+    if (rec.cancel) { toast('ভয়েস মুছে ফেললাম'); return; }
+    const w = wavOf(rec.chunks, rec.rate);
+    if (w.sec < 0.7) { toast('খুব ছোট হয়েছে, মুছে ফেললাম'); return; }
+    CH.busy = true; chRender();
+    let text = '';
+    try {
+      const j = await chGem({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: w.b64 } }, { text: 'Transcribe exactly what the speaker says, in the language and script spoken (Bengali in Bengali script, Hindi in Devanagari, English in English). Output only the words, nothing else. If nothing is audible output EMPTY.' }] }], generationConfig: { temperature: 0 } });
+      text = gtext(j);
+    } catch (e) { CH.busy = false; chAdd({ r: 't', t: e.message || 'ভয়েস বোঝা যায়নি', bad: 1 }); return; }
+    CH.busy = false;
+    if (!text || /^EMPTY\.?$/i.test(text)) { chAdd({ r: 't', t: 'কিছু শুনতে পাইনি, আবার বলো', bad: 1 }); return; }
+    CH.nextVoice = true;
+    chAsk(text);
+  }
 
   /* the round button that is on every screen */
   (function () {
     const m = document.createElement('button');
-    m.id = 'amic'; m.setAttribute('data-act', 'asstMic'); m.setAttribute('aria-label', 'Voice assistant'); m.textContent = '🎙';
+    m.id = 'amic'; m.setAttribute('aria-label', 'Voice assistant'); m.textContent = '🎙';
     document.body.appendChild(m);
+    bindMic(m);
   })();
 
   /* ---------- paper (invoice view / print) ---------- */
@@ -2334,6 +2629,14 @@
       if (r.ok) window.Live.say('টাকা পাওয়া গেছে, বিল সেভ হয়েছে। খুব খুশি আর উৎসাহের সাথে শুধু এই কথাটা বলো: ' + r.thank_you);
     },
     liveBack() { L.paying = false; closeSheet(); },
+    chatSend() { const i = $('#chin'); if (!i) return; const t = i.value; i.value = ''; chAsk(t); },
+    chatClose() { chClose(); },
+    chatBig() { chSize(CH.frac < 0.7 ? 0.85 : 0.5); },
+    chatLive() { chTap(); },
+    async chatClear() {
+      const ok = await confirmSheet({ title: 'চ্যাট মুছবে?', text: 'সব পুরোনো বার্তা মুছে যাবে।', ok: 'মুছো' });
+      if (!ok) return; CH.msgs = []; chSave(); chRender();
+    },
     asstMic() {
       if (window.Live.on) return liveStop();
       if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return go('setSec', { kind: 'gem' }); }
