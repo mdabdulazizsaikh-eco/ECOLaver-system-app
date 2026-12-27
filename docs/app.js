@@ -442,6 +442,8 @@
   /* ---------- voice billing ---------- */
   const THANKS = 'ধন্যবাদ {name}, আবার আসবেন।';
   const voiceLang = () => D.state.settings.voiceLang || 'bn-IN';
+  const dictSrc = () => D.state.settings.dictSrc === 'ai' ? 'ai' : 'phone';
+  const chLangHint = () => 'The speaker is most likely speaking ' + ({ 'bn-IN': 'Bengali (Bangla), write it in Bengali script', 'hi-IN': 'Hindi, write it in Devanagari', 'en-IN': 'English' }[voiceLang()] || 'Bengali') + '. ';
   const voiceOn = k => D.state.settings[k] !== false;
   const thanksText = name => (D.state.settings.thanksMsg || THANKS).replace('{name}', name || '').replace(/\s+([,।!.])/g, '$1').replace(/\s+/g, ' ').trim();
   function listenOnce(lang) {
@@ -487,7 +489,7 @@
   function voiceCard(b) {
     const amount = u => [u.size ? qf(u.size.v) + ' ' + u.size.unit : '', u.count ? '× ' + qf(u.count) : ''].filter(Boolean).join(' ');
     return '<div class="card"><button class="btn gold block" data-act="guideStart">🗣 বিল করো (কথায় কথায়)</button><button class="btn block" style="margin-top:10px" data-act="voiceBill">🎤 Speak the bill (one sentence)</button>' +
-      '<div class="seg" style="margin-top:10px">' + [['bn-IN', 'বাংলা'], ['en-IN', 'English']].map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="voiceLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+      '<div class="seg" style="margin-top:10px">' + [['bn-IN', 'বাংলা'], ['hi-IN', 'हिन्दी'], ['en-IN', 'English']].map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="voiceLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
       (b.heard ? '<p class="mut" style="font-size:13px;margin-top:10px">Heard: ' + esc(b.heard) + '</p>' : '<p class="mut" style="font-size:13px;margin-top:10px">Say: নাম রহিম, নম্বর 98..., খেজুর 500 গ্রাম, মধু 250 গ্রাম</p>') +
       (b.vnotes || []).map(n => '<div class="note" style="margin:8px 0 0">' + esc(n) + '</div>').join('') +
       (b.unknown || []).map((u, i) => '<div class="note red" style="margin:8px 0 0">Not added: <b>' + esc(u.phrase) + '</b> ' + esc(amount(u)) + (u.why ? '<br>' + esc(u.why) : '') + '<br><button class="btn sm ghost" style="margin-top:6px" data-act="voicePick" data-i="' + i + '">Choose item</button></div>').join('') + '</div>';
@@ -1355,11 +1357,17 @@
     if (f) CH.frac = Math.min(0.88, Math.max(0.28, f));
     document.documentElement.style.setProperty('--chh', Math.round(window.innerHeight * CH.frac) + 'px');
   }
+  function chOptHtml() {
+    const L = [['bn-IN', 'বাংলা'], ['hi-IN', 'हिन्दी'], ['en-IN', 'English']], T = [['phone', 'ফোন'], ['ai', 'AI']];
+    return '<div class="seg">' + L.map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="chatLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+      '<div class="seg"><span>লেখা:</span>' + T.map(a => '<button class="' + (dictSrc() === a[0] ? 'on' : '') + '" data-act="chatSrc" data-v="' + a[0] + '">' + a[1] + ' দিয়ে</button>').join('') + '</div>';
+  }
+  function chOptRefresh() { const e = $('#chopt'); if (e) e.innerHTML = chOptHtml(); }
   function chBuild() {
     if ($('#chat')) return;
     const c = document.createElement('div'); c.id = 'chat';
     c.innerHTML = '<div id="chgrab"><span></span></div><div class="ch-head"><b>🤖 ECOLaver সহকারী</b><div><button data-act="chatLive" id="chlive">🎙 লাইভ</button><button data-act="chatBig" aria-label="size">⤢</button><button data-act="chatClear" aria-label="clear">🗑</button><button data-act="chatClose" aria-label="close">✕</button></div></div>' +
-      '<div id="chlist"></div><div class="ch-bar"><div id="chrec" style="display:none"></div><input id="chin" type="text" autocomplete="off" placeholder="এখানে লেখো…" enterkeyhint="send"><button id="chsend" data-act="chatSend" aria-label="send">➤</button><button id="chmic" aria-label="hold to record">🎙</button></div>';
+      '<div id="chopt">' + chOptHtml() + '</div><div id="chlist"></div><div class="ch-bar"><div id="chrec" style="display:none"></div><input id="chin" type="text" autocomplete="off" placeholder="এখানে লেখো…" enterkeyhint="send"><button id="chsend" data-act="chatSend" aria-label="send">➤</button><button id="chmic" aria-label="hold to record">🎙</button></div>';
     document.body.appendChild(c);
     $('#chin').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.chatSend(); } });
     const g = $('#chgrab');
@@ -1555,7 +1563,7 @@
       sx = e.clientX; cancel = false; holding = false;
       chCtx();
       try { btn.setPointerCapture(e.pointerId); } catch (x) { }
-      timer = setTimeout(() => { holding = true; if (navigator.vibrate) try { navigator.vibrate(30); } catch (x) { } if (!S.cust && chDictOK()) chDictStart(); else chRecStart(); }, 320);
+      timer = setTimeout(() => { holding = true; if (navigator.vibrate) try { navigator.vibrate(30); } catch (x) { } if (!S.cust && chDictOK() && dictSrc() !== 'ai') chDictStart(); else chRecStart(); }, 320);
     });
     btn.addEventListener('pointermove', e => { if (!holding) return; const c = e.clientX - sx < -70; if (c !== cancel) { cancel = c; chRecHint(c); } });
     /* a system 'cancel' while holding does NOT delete the voice: only the swipe to the left deletes it */
@@ -1649,7 +1657,7 @@
     const my = CH.gen; CH.busy = true; chRender();
     let text = '';
     try {
-      const j = await chGem({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: b64 } }, { text: 'Transcribe exactly what the speaker says, in the language and script spoken (Bengali in Bengali script, Hindi in Devanagari, English in English). Output only the words, nothing else. If nothing is audible output EMPTY.' }] }], generationConfig: { temperature: 0 } }, { per: 12000, total: 22000 });
+      const j = await chGem({ contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: b64 } }, { text: chLangHint() + 'Transcribe exactly what the speaker says, in the language and script spoken (Bengali in Bengali script, Hindi in Devanagari, English in English). Output only the words, nothing else. If nothing is audible output EMPTY.' }] }], generationConfig: { temperature: 0 } }, { per: 12000, total: 22000 });
       text = gtext(j);
     } catch (e) {
       if (my !== CH.gen) return;
@@ -2789,6 +2797,8 @@
     chatClose() { chClose(); },
     chatBig() { chSize(CH.frac < 0.7 ? 0.85 : 0.5); },
     chatLive() { chTap(); },
+    chatLang(el) { D.saveSettings({ voiceLang: el.dataset.v }); chOptRefresh(); },
+    chatSrc(el) { D.saveSettings({ dictSrc: el.dataset.v }); chOptRefresh(); toast(el.dataset.v === 'ai' ? 'এখন থেকে AI লিখবে (ধীরে, কিন্তু বেশি নির্ভুল)' : 'এখন থেকে ফোন লিখবে (সাথে সাথে)'); },
     async chatClear() {
       const ok = await confirmSheet({ title: 'চ্যাট মুছবে?', text: 'সব পুরোনো বার্তা মুছে যাবে।', ok: 'মুছো' });
       if (!ok) return; CH.msgs = []; chSave(); chRender();

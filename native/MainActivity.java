@@ -181,7 +181,15 @@ public class MainActivity extends BridgeActivity {
                     return;
                 }
                 waiting = call;
-                rec = SpeechRecognizer.createSpeechRecognizer(getContext());
+                rec = null;
+                try {
+                    android.content.ComponentName gc = new android.content.ComponentName("com.google.android.googlequicksearchbox", "com.google.android.voicesearch.serviceapi.GoogleRecognitionService");
+                    getContext().getPackageManager().getServiceInfo(gc, 0);
+                    rec = SpeechRecognizer.createSpeechRecognizer(getContext(), gc);
+                } catch (Exception ex) {
+                    rec = null;
+                }
+                if (rec == null) rec = SpeechRecognizer.createSpeechRecognizer(getContext());
                 rec.setRecognitionListener(new RecognitionListener() {
                     @Override public void onReadyForSpeech(Bundle params) { }
                     @Override public void onBeginningOfSpeech() { }
@@ -213,6 +221,7 @@ public class MainActivity extends BridgeActivity {
                 Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, call.getString("lang", "bn-IN"));
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, call.getString("lang", "bn-IN"));
                 i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
                 long quiet = live ? 12000L : 2000L;
                 if (live) i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
