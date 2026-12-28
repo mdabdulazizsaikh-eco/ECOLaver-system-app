@@ -3500,13 +3500,14 @@
     return b;
   }
   const bcSave = () => D.saveSettings({ bc: bcd() });
+  function bcQuals(cat) { const d = bcd(); if (!d.qualsBy) d.qualsBy = {}; if (!d.qualsBy[cat]) d.qualsBy[cat] = JSON.parse(JSON.stringify(d.quals)); return d.qualsBy[cat]; }
   function bcWts(cat) { const d = bcd(); if (!d.wtsBy) d.wtsBy = {}; if (!d.wtsBy[cat]) d.wtsBy[cat] = JSON.parse(JSON.stringify(d.wts)); return d.wtsBy[cat]; }
   const bcP2 = n => String(n).padStart(2, '0');
   const bcFmt = c => c.slice(0, 2) + ' ' + c.slice(2, 4) + ' ' + c.slice(4, 6) + ' ' + c.slice(6, 8) + ' ' + c.slice(8);
   const bcName = (arr, c) => { const a = (arr || []).find(x => x[0] === c); return a ? a[1] : c; };
   function bcLabelParts(code) {
     const d = bcd();
-    return { cat: bcName(d.cats, code.slice(0, 2)), sub: bcName(d.subs[code.slice(0, 2)], code.slice(2, 4)), wt: bcName(bcWts(code.slice(0, 2)), code.slice(4, 6)), q: bcName(d.quals, code.slice(6, 8)), n: code.slice(8) };
+    return { cat: bcName(d.cats, code.slice(0, 2)), sub: bcName(d.subs[code.slice(0, 2)], code.slice(2, 4)), wt: bcName(bcWts(code.slice(0, 2)), code.slice(4, 6)), q: bcName(bcQuals(code.slice(0, 2)), code.slice(6, 8)), n: code.slice(8) };
   }
   const bcTitle = code => { const p = bcLabelParts(code); return p.cat + ' · ' + p.sub + ' · ' + p.wt + ' · ' + p.q; };
   function bcAmount(txt) {
@@ -3648,7 +3649,7 @@
       '<div class="card"><h3>ক্যাটাগরি (প্রথম ২ সংখ্যা)</h3>' + catRows + add('cats') + '</div>' +
       '<div class="card"><h3>সাব-ক্যাটাগরি · ' + esc(bcName(d.cats, lc)) + '</h3>' + subs.map((a, i) => row(a, 'subs:' + lc, i)).join('') + add('subs:' + lc) + '</div>' +
       '<div class="card"><h3>নেট ওয়েট · ' + esc(bcName(d.cats, lc)) + '</h3><div class="field"><label>এই ক্যাটাগরির একক (একবারই বেছে নাও)</label><select id="bl-unit" data-bc="wunit"><option value="kg"' + (unit === 'kg' ? ' selected' : '') + '>কেজি (kg)</option><option value="L"' + (unit === 'L' ? ' selected' : '') + '>লিটার (L)</option><option value="pcs"' + (unit === 'pcs' ? ' selected' : '') + '>পিস</option></select></div><div class="hint" style="margin-bottom:8px">শুধু সংখ্যা লেখো। যেমন কেজিতে 0.5 = ৫০০ গ্রাম, 0.25 = ২৫০ গ্রাম, 1 = ১ কেজি।</div>' + wrows + add('wts:' + lc) + '</div>' +
-      '<div class="card"><h3>কোয়ালিটি (পরের ২ সংখ্যা)</h3>' + d.quals.map((a, i) => row(a, 'quals', i)).join('') + add('quals') + '</div></div>' +
+      '<div class="card"><h3>কোয়ালিটি · ' + esc(bcName(d.cats, lc)) + '</h3>' + bcQuals(lc).map((a, i) => row(a, 'quals:' + lc, i)).join('') + add('quals:' + lc) + '</div></div>' +
       '<div class="sticky-save"><button class="btn primary block" data-act="bcSaveAll">সব সেভ করো</button></div>';
   };
   function bcSavePage(quiet) {
@@ -3668,7 +3669,7 @@
     todo.forEach(t => { t[0][1] = t[1]; });
     bcSave(); return true;
   }
-  function bcList(k) { const d = bcd(); if (k.indexOf('wts:') === 0) return bcWts(k.slice(4)); if (k.indexOf('subs:') === 0) { const c = k.slice(5); return d.subs[c] || (d.subs[c] = []); } return d[k]; }
+  function bcList(k) { const d = bcd(); if (k.indexOf('quals:') === 0) return bcQuals(k.slice(6)); if (k.indexOf('wts:') === 0) return bcWts(k.slice(4)); if (k.indexOf('subs:') === 0) { const c = k.slice(5); return d.subs[c] || (d.subs[c] = []); } return d[k]; }
 
   /* the QR sheet of one batch */
   function bcOpenSheet(code) {
@@ -3690,8 +3691,8 @@
     const c = l.c || d.cats[0][0], it = items[0];
     openSheet('<h2>নতুন ব্যাচ</h2><div class="hint" style="margin-bottom:8px">যে প্রোডাক্ট স্টকে আছে তার ব্যাচ নম্বর ও QR বানাও। Pack করলে এটা নিজে হয়ে যায়।</div>' +
       sel('bn-p', 'প্রোডাক্ট', items.map(i => [i.id, i.name + ' (স্টক ' + qf(i.stock) + ')']), it.id) +
-      sel('bn-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bn-s" data-wt="bn-w" ') +
-      sel('bn-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + bcWtSelect('bn-w', bcWeightCode(it, false, c), c) + sel('bn-q', 'কোয়ালিটি', bcOpts(d.quals), l.q || '') +
+      sel('bn-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bn-s" data-wt="bn-w" data-q="bn-q" ') +
+      sel('bn-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + bcWtSelect('bn-w', bcWeightCode(it, false, c), c) + sel('bn-q', 'কোয়ালিটি', bcOpts(bcQuals(c)), l.q || '') +
       fld('bn-n', 'এই ব্যাচে কয়টা প্যাকেট', Math.max(it.stock, 0) || '', 'number', '0') +
       '<button class="btn primary block" data-act="bcNewSave">বারকোড বানাও</button>');
     const p = $('#bn-p'); if (p) p.setAttribute('data-bc', 'prod');
@@ -3701,8 +3702,8 @@
   function bcPackCard() {
     const d = bcd(), l = d.last || {}, c = l.c || d.cats[0][0];
     return '<div class="card"><h3>বারকোড</h3><div class="field"><label><input type="checkbox" id="bp-on" checked style="width:auto;height:auto"> Pack করার সাথে সাথে ব্যাচ QR বানাও</label></div>' +
-      sel('bp-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bp-s" ') +
-      sel('bp-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + sel('bp-q', 'কোয়ালিটি', bcOpts(d.quals), l.q || '') +
+      sel('bp-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bp-s" data-q="bp-q" ') +
+      sel('bp-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + sel('bp-q', 'কোয়ালিটি', bcOpts(bcQuals(c)), l.q || '') +
       '<div class="hint">ওজন প্যাকেটের সাইজ দেখে নিজে বসবে। ব্যাচ নম্বর নিজে বাড়বে।</div></div>';
   }
   function bcReadPack() {
@@ -3802,7 +3803,7 @@
     },
     bcDelEnt(el) {
       const k = el.dataset.k, i = +el.dataset.i; bcSavePage(true); const arr = bcList(k), a = arr[i]; if (!a) return;
-      const used = k === 'cats' ? bcUsed(0, a[0]) : k.indexOf('subs:') === 0 ? bcUsed(2, a[0], k.slice(5)) : k.indexOf('wts:') === 0 ? bcUsed(4, a[0], k.slice(4)) : bcUsed(6, a[0]);
+      const used = k === 'cats' ? bcUsed(0, a[0]) : k.indexOf('subs:') === 0 ? bcUsed(2, a[0], k.slice(5)) : k.indexOf('wts:') === 0 ? bcUsed(4, a[0], k.slice(4)) : bcUsed(6, a[0], k.slice(6));
       if (used) return toast('এই কোডে ব্যাচ বানানো আছে, মুছা যাবে না', 1);
       arr.splice(i, 1);
       if (k === 'cats') delete bcd().subs[a[0]];
@@ -3834,6 +3835,8 @@
     if (k === 'cat') {
       const s = $('#' + t.dataset.sub);
       if (s) s.innerHTML = bcSubOpts(t.value).map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');
+      const qs = t.dataset.q && $('#' + t.dataset.q);
+      if (qs) qs.innerHTML = bcOpts(bcQuals(t.value)).map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');
       const w = t.dataset.wt && $('#' + t.dataset.wt);
       if (w) {
         w.innerHTML = bcOpts(bcWts(t.value)).map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');
