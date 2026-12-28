@@ -3509,13 +3509,14 @@
   }
   const bcTitle = code => { const p = bcLabelParts(code); return p.cat + ' · ' + p.sub + ' · ' + p.wt + ' · ' + p.q; };
   function bcAmount(txt) {
-    const m = String(txt || '').toLowerCase().replace(/\s/g, '').match(/(\d+(?:\.\d+)?)(kg|gm|g|litre|ltr|l|ml)/);
+    const m = String(txt || '').toLowerCase().replace(/\s/g, '').match(/(\d+(?:\.\d+)?)(kg|gm|g|litre|ltr|ml|l|pcs|pc|pieces|piece|পিস)/);
     if (!m) return 0;
+    if (/^(pcs|pc|pieces|piece|পিস)$/.test(m[2])) return +m[1] + 1e9;
     return +m[1] * ({ kg: 1000, g: 1, gm: 1, litre: 1000, ltr: 1000, l: 1000, ml: 1 }[m[2]]);
   }
   function bcWeightOf(it) {
     let g = 0;
-    if (it && it.size && it.sizeUnit) g = (+it.size) * ({ kg: 1000, g: 1, litre: 1000, ml: 1 }[it.sizeUnit] || 0);
+    if (it && it.size && it.sizeUnit) g = bcAmount(it.size + String(it.sizeUnit));
     if (!g && it) g = bcAmount(it.label || it.name);
     return g;
   }
@@ -3526,7 +3527,7 @@
     if (f) return f[0];
     if (!make) return d.wts.length ? d.wts[0][0] : '01';
     const code = bcP2(Math.max.apply(null, d.wts.map(w => +w[0]).concat([0])) + 1);
-    d.wts.push([code, g >= 1000 ? (+(g / 1000).toFixed(3)) + 'kg' : (+g.toFixed(1)) + 'g']);
+    d.wts.push([code, g >= 1e9 ? (g - 1e9) + 'pcs' : g >= 1000 ? (+(g / 1000).toFixed(3)) + 'kg' : (+g.toFixed(1)) + 'g']);
     return code;
   }
   function bcSold(code) {
@@ -3599,13 +3600,14 @@
   };
   SCREENS.bcLists = () => {
     const d = bcd(), lc = S.bcLC && d.cats.some(c => c[0] === S.bcLC) ? S.bcLC : (d.cats[0] ? d.cats[0][0] : '01');
-    const sec = (title, key, arr, note) => '<div class="card"><h3>' + title + '</h3>' + (note || '') + arr.map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="' + key + '" data-i="' + i + '" style="flex:1;min-width:0"><button class="btn sm primary" data-act="bcSaveEnt" data-k="' + key + '" data-i="' + i + '">সেভ</button><button class="btn sm ghost" data-act="bcDelEnt" data-k="' + key + '" data-i="' + i + '">×</button></div>').join('') + '<button class="btn ghost block" data-act="bcAddEnt" data-k="' + key + '">' + ic('plus') + 'নতুন যোগ</button></div>';
-    return top('কোড তালিকা', 'নাম বদলানো, নতুন যোগ করা') + '<div class="page"><div class="note">কোড নম্বর বদলায় না। নাম লিখে ডানের "সেভ" চাপলে সেভ হবে, × চাপলে মুছবে। যে কোড দিয়ে ব্যাচ বানানো হয়েছে সেটা মুছা যায় না।</div>' +
+    const wtIn = (a, key, i) => { const m = String(a[1]).toLowerCase().replace(/\s/g, '').match(/^(\d*\.?\d+)(kg|gm|g|litre|ltr|ml|l|pcs|pc|piece|pieces|পিস)?/), n = m ? m[1] : '', u = m && m[2] ? ({ gm: 'g', litre: 'L', ltr: 'L', l: 'L', pc: 'pcs', piece: 'pcs', pieces: 'pcs', 'পিস': 'pcs' }[m[2]] || m[2]) : 'g'; return '<input type="number" inputmode="decimal" value="' + esc(n) + '" data-bce="' + key + '" data-i="' + i + '" style="flex:1;min-width:0"><select data-bcu="1" style="width:84px">' + [['g', 'g'], ['kg', 'kg'], ['ml', 'ml'], ['L', 'L'], ['pcs', 'পিস']].map(o => '<option value="' + o[0] + '"' + (o[0] === u ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'; };
+    const sec = (title, key, arr, note) => '<div class="card"><h3>' + title + '</h3>' + (note || '') + arr.map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b>' + (key === 'wts' ? wtIn(a, key, i) : '<input value="' + esc(a[1]) + '" data-bce="' + key + '" data-i="' + i + '" style="flex:1;min-width:0">') + '<button class="btn sm primary" data-act="bcSaveEnt" data-k="' + key + '" data-i="' + i + '">সেভ</button><button class="btn sm ghost" data-act="bcDelEnt" data-k="' + key + '" data-i="' + i + '">×</button></div>').join('') + '<button class="btn ghost block" data-act="bcAddEnt" data-k="' + key + '">' + ic('plus') + 'নতুন যোগ</button></div>';
+    return top('কোড তালিকা', 'নাম বদলানো, নতুন যোগ করা') + '<div class="page"><div class="note">কোড নম্বর বদলায় না। নাম লিখে (ওজনের জন্য সংখ্যা লিখে একক বেছে) ডানের "সেভ" চাপলে সেভ হবে, × চাপলে মুছবে। যে কোড দিয়ে ব্যাচ বানানো হয়েছে সেটা মুছা যায় না।</div>' +
       sec('ক্যাটাগরি (প্রথম ২ সংখ্যা)', 'cats', d.cats) +
       '<div class="card"><h3>সাব-ক্যাটাগরি (দ্বিতীয় ২ সংখ্যা)</h3><div class="field"><label>কোন ক্যাটাগরির?</label><select data-bc="lcat">' + d.cats.map(c => '<option value="' + c[0] + '"' + (c[0] === lc ? ' selected' : '') + '>' + c[0] + ' · ' + esc(c[1]) + '</option>').join('') + '</select></div>' +
       (d.subs[lc] || []).map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="subs:' + lc + '" data-i="' + i + '" style="flex:1;min-width:0"><button class="btn sm primary" data-act="bcSaveEnt" data-k="subs:' + lc + '" data-i="' + i + '">সেভ</button><button class="btn sm ghost" data-act="bcDelEnt" data-k="subs:' + lc + '" data-i="' + i + '">×</button></div>').join('') +
       '<button class="btn ghost block" data-act="bcAddEnt" data-k="subs:' + lc + '">' + ic('plus') + 'নতুন যোগ</button></div>' +
-      sec('নেট ওয়েট (পরের ২ সংখ্যা)', 'wts', d.wts, '<div class="hint" style="margin-bottom:8px">নামে ওজন লেখো, যেমন 500g বা 1kg। Pack করার সময় এটা দেখেই নিজে ঠিক কোড বসবে।</div>') +
+      sec('নেট ওয়েট (পরের ২ সংখ্যা)', 'wts', d.wts, '<div class="hint" style="margin-bottom:8px">সংখ্যা লিখে একক (g, kg, ml, L, পিস) বেছে সেভ চাপো। Pack করার সময় এটা দেখেই নিজে ঠিক কোড বসবে।</div>') +
       sec('কোয়ালিটি (পরের ২ সংখ্যা)', 'quals', d.quals) + '</div>';
   };
   function bcList(k) { const d = bcd(); if (k.indexOf('subs:') === 0) { const c = k.slice(5); return d.subs[c] || (d.subs[c] = []); } return d[k]; }
@@ -3731,16 +3733,18 @@
       } catch (e) { toast(e.message, 1); }
     },
     bcSaveEnt(el) {
-      const inp = el.parentElement.querySelector('input'), a = bcList(el.dataset.k)[+el.dataset.i], v = inp ? inp.value.trim() : '';
+      const inp = el.parentElement.querySelector('input'), a = bcList(el.dataset.k)[+el.dataset.i], un = el.parentElement.querySelector('select');
+      let v = inp ? inp.value.trim() : '';
       if (!a) return;
-      if (!v) return toast('নাম লেখো', 1);
+      if (!v) return toast(un ? 'ওজন লেখো' : 'নাম লেখো', 1);
+      if (un) { if (!(+v > 0)) return toast('ঠিক সংখ্যা লেখো', 1); v = (+v) + un.value; }
       a[1] = v; bcSave(); toast('সেভ হলো');
     },
     bcAddEnt(el) {
       const k = el.dataset.k, arr = bcList(k);
       const code = bcP2(Math.max.apply(null, arr.map(a => +a[0]).concat([0])) + 1);
       if (+code > 99) return toast('৯৯টার বেশি হবে না', 1);
-      arr.push([code, 'নতুন ' + code]);
+      arr.push([code, k === 'wts' ? '1kg' : 'নতুন ' + code]);
       if (k === 'cats') bcd().subs[code] = [];
       bcSave(); draw(true);
     },
