@@ -491,7 +491,7 @@
   function voiceCard(b) {
     const amount = u => [u.size ? qf(u.size.v) + ' ' + u.size.unit : '', u.count ? '× ' + qf(u.count) : ''].filter(Boolean).join(' ');
     return '<div class="card"><button class="btn gold block" data-act="guideStart">🗣 বিল করো (কথায় কথায়)</button><button class="btn block" style="margin-top:10px" data-act="voiceBill">🎤 Speak the bill (one sentence)</button>' +
-      '<div class="seg" style="margin-top:10px">' + [['bn-IN', 'বাংলা'], ['hi-IN', 'हिन्दी'], ['en-IN', 'English']].map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="voiceLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+      '<div class="seg" style="margin-top:10px">' + [['bn-IN', 'বাংলা'], ['hi-IN', 'হিন্দি'], ['en-IN', 'English']].map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="voiceLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
       (b.heard ? '<p class="mut" style="font-size:13px;margin-top:10px">Heard: ' + esc(b.heard) + '</p>' : '<p class="mut" style="font-size:13px;margin-top:10px">Say: নাম রহিম, নম্বর 98..., খেজুর 500 গ্রাম, মধু 250 গ্রাম</p>') +
       (b.vnotes || []).map(n => '<div class="note" style="margin:8px 0 0">' + esc(n) + '</div>').join('') +
       (b.unknown || []).map((u, i) => '<div class="note red" style="margin:8px 0 0">Not added: <b>' + esc(u.phrase) + '</b> ' + esc(amount(u)) + (u.why ? '<br>' + esc(u.why) : '') + '<br><button class="btn sm ghost" style="margin-top:6px" data-act="voicePick" data-i="' + i + '">Choose item</button></div>').join('') + '</div>';
@@ -1360,7 +1360,7 @@
     document.documentElement.style.setProperty('--chh', Math.round(window.innerHeight * CH.frac) + 'px');
   }
   function chOptHtml() {
-    const L = [['bn-IN', 'বাংলা'], ['hi-IN', 'हिन्दी'], ['en-IN', 'English']], T = [['phone', 'ফোন'], ['ai', 'AI']];
+    const L = [['bn-IN', 'বাংলা'], ['hi-IN', 'হিন্দি'], ['en-IN', 'English']], T = [['phone', 'ফোন'], ['ai', 'AI']];
     return '<div class="seg">' + L.map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="chatLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
       '<div class="seg"><span>লেখা:</span>' + T.map(a => '<button class="' + (dictSrc() === a[0] ? 'on' : '') + '" data-act="chatSrc" data-v="' + a[0] + '">' + a[1] + ' দিয়ে</button>').join('') + '</div>';
   }
@@ -3332,8 +3332,13 @@
         } catch (e) { }
       }
       if (!files.length) { $('#restoreFile').click(); return; }
-      files.sort((x, y) => y.name.localeCompare(x.name));
+      files.sort((x, y) => (+y.mtime || 0) - (+x.mtime || 0) || y.name.localeCompare(x.name));
       S.bkList = { dir: where, files: files.slice(0, 15) };
+      if (!S.bkNoAuto) {
+        const nm = files[0].name.replace(/\.json$/i, '');
+        const ok = await confirmSheet({ title: 'সবচেয়ে নতুন ব্যাকআপ রিস্টোর করবে?', text: nm + '\nফোনের সব ডেটা এই ব্যাকআপ দিয়ে বদলে যাবে।', ok: 'রিস্টোর', danger: true });
+        if (ok) { try { const r = await plug('Filesystem').readFile({ path: BK_DIR + '/' + files[0].name, directory: where, encoding: 'utf8' }); D.importJSON(r.data); S.bill = S.buy = S.order = S.pack = null; toast('ব্যাকআপ রিস্টোর হয়েছে'); tab('home'); } catch (e) { toast(e.message, 1); } return; }
+      }
       openSheet('<h2>Restore from backup</h2><p class="mut" style="margin-bottom:12px;font-size:14px">Folder: ' + esc(BK_DIR) + '. Newest first. Tap the one you want.</p><div class="pick">' +
         S.bkList.files.map((f, i) => '<div class="row" data-act="restoreFrom" data-i="' + i + '"><div class="ico gold">' + ic('clip') + '</div><div class="main"><div class="t">' + esc(f.name.replace(/\.json$/i, '')) + '</div></div></div>').join('') +
         '</div><button class="btn ghost block" style="margin-top:12px" data-act="restoreOther">Choose another file</button>');
