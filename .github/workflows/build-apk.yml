@@ -63,6 +63,7 @@ jobs:
           }
           EOF
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.CAMERA" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          sed -i '0,/<activity/s//<activity android:screenOrientation="portrait"/' android/app/src/main/AndroidManifest.xml
 
       - name: Add the storage-access helper (lets the app save backups in your own folder)
         run: |

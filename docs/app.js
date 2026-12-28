@@ -3723,21 +3723,31 @@
   const bcPackDoneHtml = list => list.length ? '<div class="card" style="padding:8px 12px"><h3>বারকোড ব্যাচ</h3>' + list.map(b => '<div class="row" data-act="bcOpen" data-c="' + b.code + '"><div class="ico gold">' + ic('tag') + '</div><div class="main"><div class="t">' + bcFmt(b.code) + '</div><div class="s">' + esc((D.item(b.itemId) || {}).name || '') + ' · ' + qf(b.qty) + ' পিস · QR দেখতে চাপো</div></div></div>').join('') + '</div>' : '';
 
   /* scanning */
-  async function bcScanOnce() {
+  async function bcNativeScan() {
     const sc = plug('Scanner');
     if (sc && sc.scanCode) {
-      try { const r = await sc.scanCode(); return (r && r.value) || ''; }
-      catch (e) { if (/cancel/i.test(String(e && e.message || e))) return ''; toast('স্ক্যানার খোলেনি, অন্য উপায়ে চেষ্টা করছি', 1); }
+      try { const r = await sc.scanCode(); return { v: (r && r.value) || '' }; }
+      catch (e) { if (/cancel/i.test(String(e && e.message || e))) return { v: '' }; }
     }
-    return bcWebScan();
+    return null;
   }
-  function bcWebScan() {
+  async function bcScanOnce() {
+    /* our own camera screen first: phone stays upright, auto zoom + continuous focus, scans at once */
+    if (window.BarcodeDetector && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return bcWebScan(true);
+    const n = await bcNativeScan();
+    if (n) return n.v;
+    return bcWebScan(false);
+  }
+  function bcWebScan(tryNative) {
     return new Promise(done => {
-      let stream = null, stop = false, tmr = null, track = null;
-      const end = v => { if (stop) return; stop = true; clearInterval(tmr); try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } closeSheet(); done(v || ''); };
+      let stream = null, stop = false, tmr = null, track = null, fz = null;
+      const end = v => { if (stop) return; stop = true; clearInterval(tmr); clearInterval(fz); try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } closeSheet(); done(v || ''); };
       S.bcEnd = end;
-      openSheet('<h2>বারকোড স্ক্যান</h2><video id="bs-v" playsinline muted autoplay style="width:100%;border-radius:12px;background:#000;max-height:46vh"></video><div class="mut" id="bs-m" style="margin:6px 0">ক্যামেরা খুলছে...</div>' +
-        '<div id="bs-ctl" style="display:none;gap:10px;align-items:center;margin-bottom:8px"><span class="mut">জুম</span><input id="bs-z" type="range" style="flex:1"><button class="btn sm ghost" data-act="bcTorch" id="bs-tb">টর্চ</button></div>' +
+      openSheet('<h2>বারকোড স্ক্যান</h2><div style="position:relative"><video id="bs-v" playsinline muted autoplay data-act="bcFocus" style="width:100%;height:56vh;object-fit:cover;border-radius:12px;background:#000;display:block"></video>' +
+        '<div style="position:absolute;left:8%;right:8%;top:50%;height:0;border-top:2px solid rgba(255,60,60,.9);pointer-events:none"></div>' +
+        '<div style="position:absolute;left:6%;right:6%;top:30%;bottom:30%;border:2px solid rgba(255,255,255,.7);border-radius:12px;pointer-events:none"></div></div>' +
+        '<div class="mut" id="bs-m" style="margin:6px 0">ক্যামেরা খুলছে...</div>' +
+        '<div id="bs-ctl" style="display:none;gap:10px;align-items:center;margin-bottom:8px"><button class="btn sm ghost" data-act="bcZ" data-d="-1">−</button><input id="bs-z" type="range" style="flex:1"><button class="btn sm ghost" data-act="bcZ" data-d="1">+</button><button class="btn sm ghost" data-act="bcTorch" id="bs-tb">টর্চ</button></div>' +
         '<div class="field"><label>অথবা কোডের ১১ সংখ্যা লেখো</label><input id="bs-t" inputmode="numeric" placeholder="01020301001"></div><div class="btns"><button class="btn ghost" data-act="bcWebEnd">বন্ধ</button><button class="btn primary" data-act="bcWebOk">ঠিক আছে</button></div>');
       (async () => {
         try {
@@ -3745,23 +3755,26 @@
           if (window.BarcodeDetector) dets.push({ k: 'b', d: new BarcodeDetector({ formats: ['code_128', 'qr_code'] }) });
           if (window.TextDetector) { try { dets.push({ k: 't', d: new TextDetector() }); } catch (e) { } }
           if (!dets.length) throw new Error('no');
-          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
           track = stream.getVideoTracks()[0];
           let cap = {}; try { cap = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) { }
-          try { if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { }
+          const refocus = async () => { try { if (cap.focusMode) { const m = cap.focusMode.indexOf('continuous') >= 0 ? 'continuous' : (cap.focusMode.indexOf('single-shot') >= 0 ? 'single-shot' : ''); if (m) await track.applyConstraints({ advanced: [{ focusMode: m }] }); } } catch (e) { } };
+          S.bcRefocus = refocus;
+          await refocus();
           if (cap.zoom) {
             const z = $('#bs-z'), ctl = $('#bs-ctl');
             if (z && ctl) {
               z.min = cap.zoom.min; z.max = cap.zoom.max; z.step = cap.zoom.step || 0.1;
-              const start = Math.min(cap.zoom.max, Math.max(cap.zoom.min, cap.zoom.min * 2));
+              const start = Math.min(cap.zoom.max, Math.max(cap.zoom.min, cap.zoom.min * 2.5, Math.min(2.5, cap.zoom.max)));
               z.value = start; ctl.style.display = 'flex';
               try { await track.applyConstraints({ advanced: [{ zoom: start }] }); } catch (e) { }
               z.oninput = () => { try { track.applyConstraints({ advanced: [{ zoom: +z.value }] }); } catch (e) { } };
             }
-          }
+          } else { const ctl = $('#bs-ctl'); if (ctl && cap.torch) { ctl.style.display = 'flex'; ['#bs-z'].forEach(q => { const e = $(q); if (e) e.style.display = 'none'; }); } }
           S.bcTrack = track;
           const v = $('#bs-v'); if (!v) return stop || end('');
-          v.srcObject = stream; await v.play(); $('#bs-m').textContent = 'বারকোড বা নিচের সংখ্যা ক্যামেরার সামনে ধরো';
+          v.srcObject = stream; await v.play(); $('#bs-m').textContent = 'ফোন সোজা রেখে বারকোড বক্সের মধ্যে ধরো। ফোকাস না হলে ছবিতে ট্যাপ করো';
+          fz = setInterval(refocus, 2500);
           let busy = false;
           tmr = setInterval(async () => {
             if (busy || stop) return; busy = true;
@@ -3769,14 +3782,17 @@
               for (const x of dets) {
                 const r = await x.d.detect(v);
                 if (!r || !r.length) continue;
-                const txt = x.k === 'b' ? r.map(q => q.rawValue).join(' ') : r.map(q => q.rawValue).join(' ');
+                const txt = r.map(q => q.rawValue).join(' ');
                 const got = bcParse(txt);
-                if (got && bcFind(got)) { end(got); break; }
+                if (got && bcFind(got)) { try { navigator.vibrate && navigator.vibrate(60); } catch (e) { } end(got); break; }
               }
             } catch (e) { }
             busy = false;
-          }, 180);
-        } catch (e) { const m = $('#bs-m'); if (m) m.textContent = 'এই ফোনে ক্যামেরা স্ক্যান চালু করা গেল না। নিচে কোড লিখে দাও।'; }
+          }, 120);
+        } catch (e) {
+          if (tryNative && !stop) { const n = await bcNativeScan(); if (n && !stop) return end(n.v); }
+          const m = $('#bs-m'); if (m) m.textContent = 'এই ফোনে ক্যামেরা স্ক্যান চালু করা গেল না। নিচে কোড লিখে দাও।';
+        }
       })();
     });
   }
@@ -3859,6 +3875,8 @@
     },
     bcSkip() { const r = S.bcR; S.bcR = null; closeSheet(); if (r) r.res('skip'); },
     bcWebEnd() { if (S.bcEnd) S.bcEnd(''); },
+    async bcFocus() { try { S.bcRefocus && await S.bcRefocus(); toast('ফোকাস করছি'); } catch (e) { } },
+    bcZ(el) { const z = $('#bs-z'); if (!z) return; const d = +el.dataset.d, st = Math.max(+z.step || 0.1, (+z.max - +z.min) / 10); z.value = Math.min(+z.max, Math.max(+z.min, +z.value + d * st)); z.oninput && z.oninput(); },
     async bcTorch() { try { S.bcTorchOn = !S.bcTorchOn; await S.bcTrack.applyConstraints({ advanced: [{ torch: S.bcTorchOn }] }); } catch (e) { toast('এই ফোনে টর্চ চালানো গেল না', 1); } },
     bcWebOk() { const v = ($('#bs-t') || {}).value; if (!bcParse(v)) return toast('১১ সংখ্যার কোড লেখো', 1); if (S.bcEnd) S.bcEnd(v); }
   });
