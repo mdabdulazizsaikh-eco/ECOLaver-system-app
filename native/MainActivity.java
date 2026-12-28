@@ -45,7 +45,18 @@ public class MainActivity extends BridgeActivity {
             try {
                 Class<?> scanning = Class.forName("com.google.android.gms.codescanner.GmsBarcodeScanning");
                 Class<?> scannerI = Class.forName("com.google.android.gms.codescanner.GmsBarcodeScanner");
-                Object client = scanning.getMethod("getClient", Context.class).invoke(null, getActivity());
+                Object client = null;
+                try {
+                    Class<?> ob = Class.forName("com.google.android.gms.codescanner.GmsBarcodeScannerOptions$Builder");
+                    Object bld = ob.getConstructor().newInstance();
+                    String[] opt = new String[]{"enableAutoZoom", "allowManualInput"};
+                    for (String mn : opt) {
+                        try { bld = ob.getMethod(mn).invoke(bld); } catch (Throwable ignore) { }
+                    }
+                    Object built = ob.getMethod("build").invoke(bld);
+                    client = scanning.getMethod("getClient", Context.class, built.getClass()).invoke(null, getActivity(), built);
+                } catch (Throwable ignore) { client = null; }
+                if (client == null) client = scanning.getMethod("getClient", Context.class).invoke(null, getActivity());
                 Object task = scannerI.getMethod("startScan").invoke(client);
                 Class<?> taskC = Class.forName("com.google.android.gms.tasks.Task");
                 Class<?> okL = Class.forName("com.google.android.gms.tasks.OnSuccessListener");

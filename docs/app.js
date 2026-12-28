@@ -360,6 +360,7 @@
       (it.kind === 'pack' ? '' : '<div class="field"><label>Selling price per ' + it.unit + ' (₹)</label><input id="f-price" type="number" inputmode="decimal" placeholder="0" value="' + (it.price || '') + '"><div class="hint">' + (it.kind === 'raw' ? 'Only fill this if you also sell the raw material.' : 'This price is filled automatically on every bill.') + '</div></div>') +
       (it.kind === 'raw' ? '<div class="field"><label>Family member discount % for this product group</label><input id="f-mp" type="number" inputmode="decimal" placeholder="Default ' + D.state.settings.memberPct + '" value="' + (it.memberPct == null ? '' : it.memberPct) + '"><div class="hint">Applies to ' + esc(it.name) + ' and everything packed from it. Leave empty to use the shop default.</div></div>' : '') +
       '<div class="field"><label>Low stock alert at (' + it.unit + ')</label><input id="f-low" type="number" inputmode="decimal" placeholder="0" value="' + (it.low || '') + '"></div>' +
+      ((it.kind === 'raw' || it.manual) ? catSel('f', catOf(it)) : (catLine(it) ? '<div class="note">ক্যাটাগরি: <b>' + esc(catLine(it)) + '</b> (কাঁচামাল থেকে আসে)</div>' : '')) +
       '<button class="btn primary block" data-act="itemSave" data-id="' + id + '">Save</button>');
   }
   function personForm(kind, id, opts) {
@@ -396,6 +397,7 @@
     const it = l.itemId ? D.item(l.itemId) : { name: l.name, unit: l.unit, stock: 0, free: 1 };
     const us = it.free ? D.UNITS : D.compat(it.unit);
     return '<div class="line"><div class="head"><b>' + esc(it.name) + '</b><span class="mut" style="font-size:12px">' + (S.cust ? '' : (it.free ? 'Not in stock yet' : 'Stock ' + qf(it.stock) + ' ' + it.unit)) + '</span><button class="x" data-act="lineDel" data-d="' + d + '" data-i="' + i + '">×</button></div>' +
+      (!it.free && catLine(it) ? '<div class="mut" style="font-size:12px;margin:-2px 0 8px">' + esc(catLine(it)) + '</div>' : '') +
       '<div class="three"><div class="field"><label>Qty</label><input type="number" inputmode="decimal" step="any" value="' + esc(l.qty) + '" data-in="line" data-d="' + d + '" data-i="' + i + '" data-f="qty"></div>' +
       '<div class="field"><label>Unit</label>' + (us.length > 1 ? '<select data-ch="unit" data-d="' + d + '" data-i="' + i + '">' + us.map(u => '<option' + (u === l.unit ? ' selected' : '') + '>' + u + '</option>').join('') + '</select>' : '<input value="' + l.unit + '" disabled>') + '</div>' +
       '<div class="field"><label>Rate ₹/' + l.unit + '</label><input type="number" inputmode="decimal" step="any" value="' + esc(l.rate) + '"' + (S.cust ? ' disabled' : ' data-in="line" data-d="' + d + '" data-i="' + i + '" data-f="rate"') + '></div></div>' +
@@ -1859,14 +1861,6 @@
   SCREENS.invoices = () => top('All Bills', pl(D.state.invoices.length, 'bill')) + '<div class="page"><div class="search"><input placeholder="Search bill no or customer" data-in="q" data-k="inv" value="' + esc(S.q.inv || '') + '"></div><div class="card" id="list">' + invList() + '</div></div>';
 
   /* ---------- STOCK (view only: stock changes by buying, packing and selling) ---------- */
-  const stockList = () => {
-    const f = S.flt.stock, q = (S.q.stock || '').toLowerCase();
-    const l = D.state.items.filter(i => !i.archived && (f === 'all' || i.kind === f) && i.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
-    return l.map(i => {
-      const low = i.stock <= 0 ? '<span class="pill bad">Out</span>' : (i.low > 0 && i.stock <= i.low ? '<span class="pill warn">Low</span>' : '');
-      return '<div class="row" data-act="goto" data-n="item" data-id="' + i.id + '"><div class="ico ' + KIND[i.kind].c + '">' + ic(i.kind === 'product' ? 'pack' : 'box') + '</div><div class="main"><div class="t">' + esc(i.name) + '</div><div class="s">' + kindName(i) + ' · Cost ' + money(D.r2(i.cost)) + '/' + i.unit + '</div></div><div class="end"><b>' + qf(i.stock) + ' ' + i.unit + '</b>' + low + '</div></div>';
-    }).join('') || (D.state.items.some(i => !i.archived) ? empty('box', 'Nothing in this group', 'Try another tab above.') : empty('box', 'No stock yet', 'Tap "Buy stock" above to add your first raw material.'));
-  };
   SCREENS.stock = () => top('Stock', D.totals().stockValue ? 'Worth ' + money(D.totals().stockValue) : 'Everything you have') + '<div class="page">' +
     '<div class="btns" style="margin-bottom:12px"><button class="btn gold" data-act="goto" data-n="buyMenu">' + ic('cart') + 'Buy stock</button><button class="btn ghost" data-act="goto" data-n="purchases">' + ic('clip') + 'Purchase history</button></div>' +
     '<div class="seg">' + [['all', 'All'], ['raw', 'Raw'], ['pack', 'Packaging'], ['product', 'Products']].map(a => '<button class="' + (S.flt.stock === a[0] ? 'on' : '') + '" data-act="fltStock" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
@@ -1934,6 +1928,7 @@
       if (!us.includes(l.unit)) l.unit = ex ? ex.unit : l.unit;
       return '<div class="line"><div class="head"><span class="pill">Raw material</span>' + (ex ? '<span class="mut" style="font-size:12px">Stock ' + qf(ex.stock) + ' ' + ex.unit + '</span>' : '') + x + '</div>' +
         '<div class="field"><label>Name</label><input list="rawnames" placeholder="e.g. Ajwa Dates" value="' + esc(l.name) + '" data-in="line" data-d="buy" data-i="' + i + '" data-f="name" data-ch="rname"></div>' +
+        catSel('bl' + i, l.bcat || catOf(ex)) +
         '<div class="three">' + inp('qty', 'Quantity', '0') +
         '<div class="field"><label>Unit</label><select data-ch="unit" data-d="buy" data-i="' + i + '">' + us.map(u => '<option' + (u === l.unit ? ' selected' : '') + '>' + u + '</option>').join('') + '</select></div>' +
         inp('rate', 'Price per ' + l.unit + ' ₹', '0') + '</div><div class="amt" data-out="info-' + i + '">' + buyInfo(l, c) + '</div></div>';
@@ -2460,6 +2455,7 @@
       '<div class="card"><h3>More reports <small>' + PERIOD[f] + '</small></h3>' +
       rrow('cogs', 'Cost of goods sold', 'What the sold goods cost you', money(r.cogs)) +
       rrow('discount', 'Discount given', 'Bills where you gave discount', money(r.discount)) +
+      rrow('catsales', 'Sales by category', 'Honey, oil, spice... how much each sold', '') +
       rrow('items', 'Profit by item', 'Which item earns the most', '') +
       rrow('daily', 'Day by day sales', 'Sales and profit for each day', '') +
       rrow('custsales', 'Sales by customer', 'Who bought how much', '') +
@@ -2486,6 +2482,8 @@
       title = 'Profit'; h = sumTop('Profit · ' + PERIOD[f], money(D.r2(sales - cogs))) +
         '<div class="card"><h3>How profit is worked out</h3><div class="kv"><span>Sales (bills total)</span><b>' + money(sales) + '</b></div><div class="kv"><span>Cost of the goods you sold</span><b>− ' + money(cogs) + '</b></div><div class="kv"><span><b>Profit</b></span><b>' + money(D.r2(sales - cogs)) + '</b></div><p class="mut" style="font-size:13px;margin-top:10px">Cost includes the extra costs you added while buying (transport, food...) and the packing cost. Discount is already taken off the sales.</p></div>' +
         '<div class="card"><h3>Profit by item</h3>' + (byItem().map(x => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(x.name) + '</div><div class="s">Sold ' + money(D.r2(x.amount)) + ' · Cost ' + money(D.r2(x.cost)) + '</div></div><div class="end"><b class="' + (x.amount - x.cost < 0 ? 'neg' : 'pos') + '">' + money(D.r2(x.amount - x.cost)) + '</b></div></div>').join('') || none('No sales in this period')) + '</div>';
+    } else if (k === 'catsales') {
+      title = 'Sales by category'; h = catSalesHtml(inv);
     } else if (k === 'items') {
       title = 'Profit by item'; h = '<div class="card">' + (byItem().map(x => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(x.name) + '</div><div class="s">Sold ' + money(D.r2(x.amount)) + ' · Cost ' + money(D.r2(x.cost)) + ' · ' + (x.amount > 0 ? Math.round((x.amount - x.cost) / x.amount * 100) : 0) + '% margin</div></div><div class="end"><b class="' + (x.amount - x.cost < 0 ? 'neg' : 'pos') + '">' + money(D.r2(x.amount - x.cost)) + '</b></div></div>').join('') || none('No sales in this period')) + '</div>';
     } else if (k === 'cogs') {
@@ -2993,6 +2991,7 @@
       try {
         const id = el.dataset.id, it = D.item(id), v = s => $(s) ? $(s).value : null;
         D.updateItem(id, { name: v('#f-name') === null ? it.name : v('#f-name'), price: v('#f-price') === null ? it.price : v('#f-price'), low: v('#f-low'), cost: v('#f-cost') === null ? it.cost : v('#f-cost'), memberPct: v('#f-mp') === null ? it.memberPct : v('#f-mp') });
+        if ($('#f-c')) D.setBcat(id, catRead('f'));
         closeSheet(); toast('Saved'); draw(true);
       } catch (e) { toast(e.message, 1); }
     },
@@ -3037,6 +3036,7 @@
           lines: b.lines.map(l => l.type === 'raw' ? { type: 'raw', name: l.name, unit: l.unit, qty: num(l.qty), total: D.r2(num(l.qty) * num(l.rate)) } :
             { type: 'pack', rawName: l.rawName, size: num(l.size), sizeUnit: l.sizeUnit, pname: l.pname, qty: num(l.qty), total: num(l.total) })
         });
+        b.lines.forEach(l => { if (l.type === 'raw' && l.bcat) { const r = D.findRaw(l.name); if (r) D.setBcat(r.id, l.bcat); } });
         S.buy = null;
         openSheet('<div class="success"><div class="tick">' + ic('check') + '</div><b style="font-size:18px">Stock updated</b><p class="mut" style="margin:4px 0 12px">' + pu.no + ' · ' + money(pu.total) + '</p></div><div class="card" style="padding:8px 12px">' +
           pu.lines.map(l => '<div class="kv"><span>' + esc(l.name) + '</span><b>' + money(l.perUnit) + '/' + (l.kind === 'pack' ? 'pc' : l.unit) + '</b></div>').join('') + '</div><p class="mut" style="font-size:12.5px;margin-bottom:12px">Real cost of this purchase, including the shared extra cost.</p><button class="btn primary block" data-act="buyDone">Done</button>');
@@ -3700,7 +3700,7 @@
 
   /* the card inside the Pack screen */
   function bcPackCard() {
-    const d = bcd(), l = d.last || {}, c = l.c || d.cats[0][0];
+    const d = bcd(), rr = S.pack && D.item(S.pack.rawId), l = (rr && rr.bcat) || d.last || {}, c = l.c || d.cats[0][0];
     return '<div class="card"><h3>বারকোড</h3><div class="field"><label><input type="checkbox" id="bp-on" checked style="width:auto;height:auto"> Pack করার সাথে সাথে ব্যাচ QR বানাও</label></div>' +
       sel('bp-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bp-s" data-q="bp-q" ') +
       sel('bp-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + sel('bp-q', 'কোয়ালিটি', bcOpts(bcQuals(c)), l.q || '') +
@@ -3713,6 +3713,7 @@
   }
   function bcMakeAfterPack(b, o) {
     const out = [];
+    try { D.setBcat(b.rawId, { c: o.c, s: o.s, q: o.q }); } catch (er) { }
     b.entries.forEach(e => {
       try { const it = D.item(e.productId); out.push(bcCreate(e.productId, o.c, o.s, bcWeightCode(it, true, o.c), o.q, e.count)); } catch (er) { toast(er.message, 1); }
     });
@@ -3731,19 +3732,49 @@
   }
   function bcWebScan() {
     return new Promise(done => {
-      let stream = null, stop = false, tmr = null;
+      let stream = null, stop = false, tmr = null, track = null;
       const end = v => { if (stop) return; stop = true; clearInterval(tmr); try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } closeSheet(); done(v || ''); };
       S.bcEnd = end;
       openSheet('<h2>বারকোড স্ক্যান</h2><video id="bs-v" playsinline muted autoplay style="width:100%;border-radius:12px;background:#000;max-height:46vh"></video><div class="mut" id="bs-m" style="margin:6px 0">ক্যামেরা খুলছে...</div>' +
-        '<div class="field"><label>অথবা কোডের ১১ সংখ্যা লেখো</label><input id="bs-t" inputmode="numeric" placeholder="01020301007"></div><div class="btns"><button class="btn ghost" data-act="bcWebEnd">বন্ধ</button><button class="btn primary" data-act="bcWebOk">ঠিক আছে</button></div>');
+        '<div id="bs-ctl" style="display:none;gap:10px;align-items:center;margin-bottom:8px"><span class="mut">জুম</span><input id="bs-z" type="range" style="flex:1"><button class="btn sm ghost" data-act="bcTorch" id="bs-tb">টর্চ</button></div>' +
+        '<div class="field"><label>অথবা কোডের ১১ সংখ্যা লেখো</label><input id="bs-t" inputmode="numeric" placeholder="01020301001"></div><div class="btns"><button class="btn ghost" data-act="bcWebEnd">বন্ধ</button><button class="btn primary" data-act="bcWebOk">ঠিক আছে</button></div>');
       (async () => {
         try {
-          if (!window.BarcodeDetector) throw new Error('no');
-          const det = new BarcodeDetector({ formats: ['code_128', 'qr_code'] });
-          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          const dets = [];
+          if (window.BarcodeDetector) dets.push({ k: 'b', d: new BarcodeDetector({ formats: ['code_128', 'qr_code'] }) });
+          if (window.TextDetector) { try { dets.push({ k: 't', d: new TextDetector() }); } catch (e) { } }
+          if (!dets.length) throw new Error('no');
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+          track = stream.getVideoTracks()[0];
+          let cap = {}; try { cap = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) { }
+          try { if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { }
+          if (cap.zoom) {
+            const z = $('#bs-z'), ctl = $('#bs-ctl');
+            if (z && ctl) {
+              z.min = cap.zoom.min; z.max = cap.zoom.max; z.step = cap.zoom.step || 0.1;
+              const start = Math.min(cap.zoom.max, Math.max(cap.zoom.min, cap.zoom.min * 2));
+              z.value = start; ctl.style.display = 'flex';
+              try { await track.applyConstraints({ advanced: [{ zoom: start }] }); } catch (e) { }
+              z.oninput = () => { try { track.applyConstraints({ advanced: [{ zoom: +z.value }] }); } catch (e) { } };
+            }
+          }
+          S.bcTrack = track;
           const v = $('#bs-v'); if (!v) return stop || end('');
-          v.srcObject = stream; await v.play(); $('#bs-m').textContent = 'বারকোড ক্যামেরার সামনে ধরো';
-          tmr = setInterval(async () => { try { const r = await det.detect(v); if (r && r[0] && r[0].rawValue) end(r[0].rawValue); } catch (e) { } }, 300);
+          v.srcObject = stream; await v.play(); $('#bs-m').textContent = 'বারকোড বা নিচের সংখ্যা ক্যামেরার সামনে ধরো';
+          let busy = false;
+          tmr = setInterval(async () => {
+            if (busy || stop) return; busy = true;
+            try {
+              for (const x of dets) {
+                const r = await x.d.detect(v);
+                if (!r || !r.length) continue;
+                const txt = x.k === 'b' ? r.map(q => q.rawValue).join(' ') : r.map(q => q.rawValue).join(' ');
+                const got = bcParse(txt);
+                if (got && bcFind(got)) { end(got); break; }
+              }
+            } catch (e) { }
+            busy = false;
+          }, 180);
         } catch (e) { const m = $('#bs-m'); if (m) m.textContent = 'এই ফোনে ক্যামেরা স্ক্যান চালু করা গেল না। নিচে কোড লিখে দাও।'; }
       })();
     });
@@ -3827,6 +3858,7 @@
     },
     bcSkip() { const r = S.bcR; S.bcR = null; closeSheet(); if (r) r.res('skip'); },
     bcWebEnd() { if (S.bcEnd) S.bcEnd(''); },
+    async bcTorch() { try { S.bcTorchOn = !S.bcTorchOn; await S.bcTrack.applyConstraints({ advanced: [{ torch: S.bcTorchOn }] }); } catch (e) { toast('এই ফোনে টর্চ চালানো গেল না', 1); } },
     bcWebOk() { const v = ($('#bs-t') || {}).value; if (!bcParse(v)) return toast('১১ সংখ্যার কোড লেখো', 1); if (S.bcEnd) S.bcEnd(v); }
   });
 
@@ -3851,6 +3883,73 @@
       document.querySelectorAll('.bc-u').forEach(e => { e.textContent = t.value === 'pcs' ? 'পিস' : t.value; });
     } else if (k === 'lcat') { S.bcLC = t.value; draw(true); }
   });
+
+  /* ---------- CATEGORIES EVERYWHERE (product, buy, pack, stock, bill, report) ---------- */
+  function catOf(it) {
+    if (!it) return null;
+    if (it.bcat && it.bcat.c) return it.bcat;
+    if (it.rawId) { const r = D.item(it.rawId); if (r && r.bcat && r.bcat.c) return r.bcat; }
+    return null;
+  }
+  const catName = c => c ? bcName(bcd().cats, c.c) : '';
+  const catSub = c => c && c.s ? bcName(bcd().subs[c.c], c.s) : '';
+  const catQual = c => c && c.q ? bcName(bcQuals(c.c), c.q) : '';
+  const catLine = it => { const c = catOf(it); return c ? [catName(c), catSub(c), catQual(c)].filter(Boolean).join(' › ') : ''; };
+  function catOpts(arr, v, blank) { return '<option value="">' + blank + '</option>' + arr.map(a => '<option value="' + esc(a[0]) + '"' + (a[0] === v ? ' selected' : '') + '>' + esc(a[1]) + '</option>').join(''); }
+  function catSel(pre, cur) {
+    const d = bcd(), c = (cur && cur.c) || '';
+    return '<div class="field catbox"><label>ক্যাটাগরি</label><select id="' + pre + '-c" data-bcc="' + pre + '">' + catOpts(d.cats, c, '— বাছাই করোনি —') + '</select>' +
+      '<div class="two" style="margin-top:8px"><select id="' + pre + '-s" data-bcc2="' + pre + '">' + catOpts(c ? (d.subs[c] || []) : [], (cur && cur.s) || '', 'সাব-ক্যাটাগরি') + '</select>' +
+      '<select id="' + pre + '-q" data-bcc2="' + pre + '">' + catOpts(c ? bcQuals(c) : [], (cur && cur.q) || '', 'কোয়ালিটি') + '</select></div></div>';
+  }
+  function catRead(pre) {
+    const c = $('#' + pre + '-c');
+    if (!c || !c.value) return null;
+    return { c: c.value, s: ($('#' + pre + '-s') || {}).value || '', q: ($('#' + pre + '-q') || {}).value || '' };
+  }
+  function catStore(pre) { const m = /^bl(\d+)$/.exec(pre); if (m && S.buy && S.buy.lines[+m[1]]) S.buy.lines[+m[1]].bcat = catRead(pre); }
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.bcc) {
+      const pre = t.dataset.bcc, d = bcd(), c = t.value, s = $('#' + pre + '-s'), q = $('#' + pre + '-q');
+      if (s) s.innerHTML = catOpts(c ? (d.subs[c] || []) : [], '', 'সাব-ক্যাটাগরি');
+      if (q) q.innerHTML = catOpts(c ? bcQuals(c) : [], '', 'কোয়ালিটি');
+      catStore(pre);
+    } else if (t.dataset.bcc2) catStore(t.dataset.bcc2);
+  });
+  const catUnnamed = 'ক্যাটাগরি ছাড়া';
+  /* stock list grouped by category, then sub-category */
+  const stockList = () => {
+    const f = S.flt.stock, q = (S.q.stock || '').toLowerCase();
+    const l = D.state.items.filter(i => !i.archived && (f === 'all' || i.kind === f) && i.name.toLowerCase().includes(q));
+    const key = i => { const c = catOf(i); return c ? c.c + '.' + (c.s || '00') : '~'; };
+    l.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) || a.name.localeCompare(b.name));
+    let last = '', out = '';
+    l.forEach(i => {
+      const c = catOf(i), k = c ? c.c : '~', sk = key(i);
+      if (k !== last) { out += '<div class="grp">' + esc(c ? catName(c) : catUnnamed) + '</div>'; last = k; }
+      const low = i.stock <= 0 ? '<span class="pill bad">Out</span>' : (i.low > 0 && i.stock <= i.low ? '<span class="pill warn">Low</span>' : '');
+      const cl = c ? [catSub(c), catQual(c)].filter(Boolean).join(' · ') + ' · ' : '';
+      out += '<div class="row" data-act="goto" data-n="item" data-id="' + i.id + '"><div class="ico ' + KIND[i.kind].c + '">' + ic(i.kind === 'product' ? 'pack' : 'box') + '</div><div class="main"><div class="t">' + esc(i.name) + '</div><div class="s">' + esc(cl) + kindName(i) + ' · Cost ' + money(D.r2(i.cost)) + '/' + i.unit + '</div></div><div class="end"><b>' + qf(i.stock) + ' ' + i.unit + '</b>' + low + '</div></div>';
+    });
+    return out || (D.state.items.some(i => !i.archived) ? empty('box', 'Nothing in this group', 'Try another tab above.') : empty('box', 'No stock yet', 'Tap "Buy stock" above to add your first raw material.'));
+  };
+  /* sales by category (report) */
+  function catSalesHtml(inv) {
+    const o = {};
+    inv.forEach(i => i.lines.forEach(l => {
+      const it = D.item(l.itemId), c = catOf(it), k = c ? c.c : '~', sk = c && c.s ? c.s : '~', a = i.subtotal > 0 ? l.amount * i.total / i.subtotal : l.amount;
+      const x = o[k] || (o[k] = { amt: 0, cost: 0, subs: {}, c }), y = x.subs[sk] || (x.subs[sk] = { amt: 0, cost: 0, c });
+      x.amt += a; x.cost += l.cost || 0; y.amt += a; y.cost += l.cost || 0;
+    }));
+    const keys = Object.keys(o).sort((a, b) => o[b].amt - o[a].amt);
+    if (!keys.length) return empty('chart', 'No bills in this period');
+    return keys.map(k => {
+      const x = o[k];
+      return '<div class="card"><h3>' + esc(x.c ? catName(x.c) : catUnnamed) + ' <small>Sold ' + money(D.r2(x.amt)) + ' · Profit ' + money(D.r2(x.amt - x.cost)) + '</small></h3>' +
+        Object.keys(x.subs).sort((a, b) => x.subs[b].amt - x.subs[a].amt).map(sk => { const y = x.subs[sk]; return '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(sk === '~' ? 'সাব-ক্যাটাগরি ছাড়া' : catSub(y.c)) + '</div><div class="s">Profit ' + money(D.r2(y.amt - y.cost)) + '</div></div><div class="end"><b>' + money(D.r2(y.amt)) + '</b></div></div>'; }).join('') + '</div>';
+    }).join('');
+  }
 
   document.addEventListener('change', e => {
     const t = e.target, ch = t.dataset.ch;

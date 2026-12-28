@@ -270,6 +270,13 @@
     return it;
   }
 
+  function setBcat(id, bc) {
+    const it = item(id);
+    if (!it) return;
+    if (bc && bc.c) it.bcat = { c: String(bc.c), s: String(bc.s || ''), q: String(bc.q || '') }; else delete it.bcat;
+    save();
+  }
+
   function stockAdjust(id, newStock, reason) {
     const it = item(id);
     if (!it) throw new Error('Not found');
@@ -1128,7 +1135,7 @@
     digits, issueCard, revokeCard, memberPct, UNITS, MARKET, load, save, uid, today, r2, r3, r4, sum, conv, compat, money, qtyFmt, localDate, nk, clean,
     get state() { return state; }, get lastError() { return lastError; }, get notice() { return notice; },
     stamp, setWhen, item, find, rawItems, findRaw, places, addPerson, updatePerson, removePerson, payment, deleteLedgerEntry,
-    updateItem, addItem, cashFlow, addInvestor, updateInvestor, removeInvestor, addDeposit, updateDeposit, deleteDeposit, addHead, renameHead, removeHead, addSpend, updateSpend, deleteSpend, fundSummary, fundStatement, specialists, removeItem, stockAdjust, purchase, deletePurchase, packGroups, rawsWithPacks, packetCost, packPlan, pack, undoBatch, suggest,
+    updateItem, setBcat, addItem, cashFlow, addInvestor, updateInvestor, removeInvestor, addDeposit, updateDeposit, deleteDeposit, addHead, renameHead, removeHead, addSpend, updateSpend, deleteSpend, fundSummary, fundStatement, specialists, removeItem, stockAdjust, purchase, deletePurchase, packGroups, rawsWithPacks, packetCost, packPlan, pack, undoBatch, suggest,
     discountInvoice, setLow, stockStatus, rawStockRows, dayReport, addNote, removeNote, undoBatch2: undoBatch, stockIssues, vendorOrder, cancelVendorOrder, deleteVendorOrder, invoice, voidInvoice, deleteInvoice, order, cancelOrder, deleteOrder, movements, totals, lastDays, report,
     partnerTotals, addMember, setMembers, removeMember, extraCalc, applyExtra, distribute, saveDistribution,
     exportJSON, dryRun, importJSON, resetAll, saveSettings, hasSaved, restoreText
