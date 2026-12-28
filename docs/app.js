@@ -360,7 +360,7 @@
       (it.kind === 'pack' ? '' : '<div class="field"><label>Selling price per ' + it.unit + ' (₹)</label><input id="f-price" type="number" inputmode="decimal" placeholder="0" value="' + (it.price || '') + '"><div class="hint">' + (it.kind === 'raw' ? 'Only fill this if you also sell the raw material.' : 'This price is filled automatically on every bill.') + '</div></div>') +
       (it.kind === 'raw' ? '<div class="field"><label>Family member discount % for this product group</label><input id="f-mp" type="number" inputmode="decimal" placeholder="Default ' + D.state.settings.memberPct + '" value="' + (it.memberPct == null ? '' : it.memberPct) + '"><div class="hint">Applies to ' + esc(it.name) + ' and everything packed from it. Leave empty to use the shop default.</div></div>' : '') +
       '<div class="field"><label>Low stock alert at (' + it.unit + ')</label><input id="f-low" type="number" inputmode="decimal" placeholder="0" value="' + (it.low || '') + '"></div>' +
-      ((it.kind === 'raw' || it.manual) ? catSel('f', catOf(it)) : (catLine(it) ? '<div class="note">ক্যাটাগরি: <b>' + esc(catLine(it)) + '</b> (কাঁচামাল থেকে আসে)</div>' : '')) +
+      ((it.kind === 'raw' || it.kind === 'pack' || it.manual) ? catSel('f', catOf(it)) : (catLine(it) ? '<div class="note">ক্যাটাগরি: <b>' + esc(catLine(it)) + '</b> (কাঁচামাল থেকে আসে)</div>' : '')) +
       '<button class="btn primary block" data-act="itemSave" data-id="' + id + '">Save</button>');
   }
   function personForm(kind, id, opts) {
@@ -1939,6 +1939,7 @@
     if (ru && !su.includes(l.sizeUnit)) l.sizeUnit = smallUnit(ru);
     return '<div class="line"><div class="head"><span class="pill warn">Packaging</span>' + x + '</div>' +
       '<div class="field"><label>For which raw material?</label><select data-ch="packraw" data-d="buy" data-i="' + i + '"><option value="">Choose...</option>' + names.map(n => '<option' + (D.nk(n) === D.nk(l.rawName) ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>' +
+      catSel('bl' + i, l.bcat || catOf(D.findRaw(l.rawName))) +
       '<div class="two"><div class="field"><label>Pack size</label><input type="number" inputmode="decimal" step="any" placeholder="e.g. 500" value="' + esc(l.size) + '" data-in="line" data-d="buy" data-i="' + i + '" data-f="size"></div>' +
       '<div class="field"><label>Size unit</label>' + (su.length ? '<select data-ch="sunit" data-d="buy" data-i="' + i + '">' + su.map(u => '<option' + (u === l.sizeUnit ? ' selected' : '') + '>' + u + '</option>').join('') + '</select>' : '<input value="" placeholder="Choose raw first" disabled>') + '</div></div>' +
       '<div class="field"><label>Packaging name</label><input list="packnames" placeholder="Pouch, Label, Box, Bottle..." value="' + esc(l.pname) + '" data-in="line" data-d="buy" data-i="' + i + '" data-f="pname"></div>' +
@@ -3036,7 +3037,7 @@
           lines: b.lines.map(l => l.type === 'raw' ? { type: 'raw', name: l.name, unit: l.unit, qty: num(l.qty), total: D.r2(num(l.qty) * num(l.rate)) } :
             { type: 'pack', rawName: l.rawName, size: num(l.size), sizeUnit: l.sizeUnit, pname: l.pname, qty: num(l.qty), total: num(l.total) })
         });
-        b.lines.forEach(l => { if (l.type === 'raw' && l.bcat) { const r = D.findRaw(l.name); if (r) D.setBcat(r.id, l.bcat); } });
+        b.lines.forEach((l, i) => { if (!l.bcat) return; const pl = pu.lines.length === b.lines.length ? pu.lines[i] : null; if (pl) D.setBcat(pl.itemId, l.bcat); else if (l.type === 'raw') { const r = D.findRaw(l.name); if (r) D.setBcat(r.id, l.bcat); } });
         S.buy = null;
         openSheet('<div class="success"><div class="tick">' + ic('check') + '</div><b style="font-size:18px">Stock updated</b><p class="mut" style="margin:4px 0 12px">' + pu.no + ' · ' + money(pu.total) + '</p></div><div class="card" style="padding:8px 12px">' +
           pu.lines.map(l => '<div class="kv"><span>' + esc(l.name) + '</span><b>' + money(l.perUnit) + '/' + (l.kind === 'pack' ? 'pc' : l.unit) + '</b></div>').join('') + '</div><p class="mut" style="font-size:12.5px;margin-bottom:12px">Real cost of this purchase, including the shared extra cost.</p><button class="btn primary block" data-act="buyDone">Done</button>');
