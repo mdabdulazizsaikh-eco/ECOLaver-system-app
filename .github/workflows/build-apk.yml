@@ -96,7 +96,7 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew assembleDebug 2>&1 | tee "$RUNNER_TEMP/build.log" || { echo "=========== THE REAL ERRORS ==========="; grep -A4 -E "error:" "$RUNNER_TEMP/build.log" | head -80; exit 1; }
+          ./gradlew assembleDebug 2>&1 | tee "$RUNNER_TEMP/build.log" || { echo "=========== THE REAL ERRORS ==========="; grep -A4 -E "error:" "$RUNNER_TEMP/build.log" | head -80; echo "=== gradle file ==="; tail -25 app/build.gradle; exit 1; }
 
       - name: Show signing certificate
         run: |

@@ -41,19 +41,43 @@ public class MainActivity extends BridgeActivity {
     @CapacitorPlugin(name = "Scanner")
     public static class ScannerPlugin extends Plugin {
         @PluginMethod
-        public void scanCode(PluginCall call) {
+        public void scanCode(final PluginCall call) {
             try {
-                com.google.android.gms.codescanner.GmsBarcodeScanner sc = com.google.android.gms.codescanner.GmsBarcodeScanning.getClient(getActivity());
-                sc.startScan()
-                    .addOnSuccessListener(b -> {
-                        JSObject o = new JSObject();
-                        o.put("value", b.getRawValue());
-                        call.resolve(o);
-                    })
-                    .addOnCanceledListener(() -> call.reject("cancel"))
-                    .addOnFailureListener(e -> call.reject(String.valueOf(e.getMessage())));
-            } catch (Exception e) {
-                call.reject(String.valueOf(e.getMessage()));
+                Class<?> scanning = Class.forName("com.google.android.gms.codescanner.GmsBarcodeScanning");
+                Class<?> scannerI = Class.forName("com.google.android.gms.codescanner.GmsBarcodeScanner");
+                Object client = scanning.getMethod("getClient", Context.class).invoke(null, getActivity());
+                Object task = scannerI.getMethod("startScan").invoke(client);
+                Class<?> taskC = Class.forName("com.google.android.gms.tasks.Task");
+                Class<?> okL = Class.forName("com.google.android.gms.tasks.OnSuccessListener");
+                Class<?> cancelL = Class.forName("com.google.android.gms.tasks.OnCanceledListener");
+                Class<?> failL = Class.forName("com.google.android.gms.tasks.OnFailureListener");
+                final Class<?> barcodeC = Class.forName("com.google.mlkit.vision.barcode.common.Barcode");
+                Object ok = java.lang.reflect.Proxy.newProxyInstance(okL.getClassLoader(), new Class<?>[]{okL}, (proxy, m, a) -> {
+                    if (m.getName().equals("onSuccess")) {
+                        try {
+                            Object v = barcodeC.getMethod("getRawValue").invoke(a[0]);
+                            JSObject o = new JSObject();
+                            o.put("value", v == null ? "" : String.valueOf(v));
+                            call.resolve(o);
+                        } catch (Exception e) {
+                            call.reject(String.valueOf(e.getMessage()));
+                        }
+                    }
+                    return null;
+                });
+                Object cancel = java.lang.reflect.Proxy.newProxyInstance(cancelL.getClassLoader(), new Class<?>[]{cancelL}, (proxy, m, a) -> {
+                    if (m.getName().equals("onCanceled")) call.reject("cancel");
+                    return null;
+                });
+                Object fail = java.lang.reflect.Proxy.newProxyInstance(failL.getClassLoader(), new Class<?>[]{failL}, (proxy, m, a) -> {
+                    if (m.getName().equals("onFailure")) call.reject(String.valueOf(a[0]));
+                    return null;
+                });
+                taskC.getMethod("addOnSuccessListener", okL).invoke(task, ok);
+                taskC.getMethod("addOnCanceledListener", cancelL).invoke(task, cancel);
+                taskC.getMethod("addOnFailureListener", failL).invoke(task, fail);
+            } catch (Throwable e) {
+                call.reject("scanner not available: " + e);
             }
         }
     }
