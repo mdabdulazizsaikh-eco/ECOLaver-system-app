@@ -3599,11 +3599,11 @@
   };
   SCREENS.bcLists = () => {
     const d = bcd(), lc = S.bcLC && d.cats.some(c => c[0] === S.bcLC) ? S.bcLC : (d.cats[0] ? d.cats[0][0] : '01');
-    const sec = (title, key, arr, note) => '<div class="card"><h3>' + title + '</h3>' + (note || '') + arr.map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="' + key + '" data-i="' + i + '" style="flex:1"><button class="btn sm ghost" data-act="bcDelEnt" data-k="' + key + '" data-i="' + i + '">×</button></div>').join('') + '<button class="btn ghost block" data-act="bcAddEnt" data-k="' + key + '">' + ic('plus') + 'নতুন যোগ</button></div>';
-    return top('কোড তালিকা', 'নাম বদলানো, নতুন যোগ করা') + '<div class="page"><div class="note">কোড নম্বর বদলায় না। শুধু নাম বদলানো যায়। যে কোড দিয়ে ব্যাচ বানানো হয়েছে সেটা মুছা যায় না।</div>' +
+    const sec = (title, key, arr, note) => '<div class="card"><h3>' + title + '</h3>' + (note || '') + arr.map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="' + key + '" data-i="' + i + '" style="flex:1;min-width:0"><button class="btn sm primary" data-act="bcSaveEnt" data-k="' + key + '" data-i="' + i + '">সেভ</button><button class="btn sm ghost" data-act="bcDelEnt" data-k="' + key + '" data-i="' + i + '">×</button></div>').join('') + '<button class="btn ghost block" data-act="bcAddEnt" data-k="' + key + '">' + ic('plus') + 'নতুন যোগ</button></div>';
+    return top('কোড তালিকা', 'নাম বদলানো, নতুন যোগ করা') + '<div class="page"><div class="note">কোড নম্বর বদলায় না। নাম লিখে ডানের "সেভ" চাপলে সেভ হবে, × চাপলে মুছবে। যে কোড দিয়ে ব্যাচ বানানো হয়েছে সেটা মুছা যায় না।</div>' +
       sec('ক্যাটাগরি (প্রথম ২ সংখ্যা)', 'cats', d.cats) +
       '<div class="card"><h3>সাব-ক্যাটাগরি (দ্বিতীয় ২ সংখ্যা)</h3><div class="field"><label>কোন ক্যাটাগরির?</label><select data-bc="lcat">' + d.cats.map(c => '<option value="' + c[0] + '"' + (c[0] === lc ? ' selected' : '') + '>' + c[0] + ' · ' + esc(c[1]) + '</option>').join('') + '</select></div>' +
-      (d.subs[lc] || []).map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="subs:' + lc + '" data-i="' + i + '" style="flex:1"><button class="btn sm ghost" data-act="bcDelEnt" data-k="subs:' + lc + '" data-i="' + i + '">×</button></div>').join('') +
+      (d.subs[lc] || []).map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="subs:' + lc + '" data-i="' + i + '" style="flex:1;min-width:0"><button class="btn sm primary" data-act="bcSaveEnt" data-k="subs:' + lc + '" data-i="' + i + '">সেভ</button><button class="btn sm ghost" data-act="bcDelEnt" data-k="subs:' + lc + '" data-i="' + i + '">×</button></div>').join('') +
       '<button class="btn ghost block" data-act="bcAddEnt" data-k="subs:' + lc + '">' + ic('plus') + 'নতুন যোগ</button></div>' +
       sec('নেট ওয়েট (পরের ২ সংখ্যা)', 'wts', d.wts, '<div class="hint" style="margin-bottom:8px">নামে ওজন লেখো, যেমন 500g বা 1kg। Pack করার সময় এটা দেখেই নিজে ঠিক কোড বসবে।</div>') +
       sec('কোয়ালিটি (পরের ২ সংখ্যা)', 'quals', d.quals) + '</div>';
@@ -3730,6 +3730,12 @@
         closeSheet(); draw(true); bcOpenSheet(b.code);
       } catch (e) { toast(e.message, 1); }
     },
+    bcSaveEnt(el) {
+      const inp = el.parentElement.querySelector('input'), a = bcList(el.dataset.k)[+el.dataset.i], v = inp ? inp.value.trim() : '';
+      if (!a) return;
+      if (!v) return toast('নাম লেখো', 1);
+      a[1] = v; bcSave(); toast('সেভ হলো');
+    },
     bcAddEnt(el) {
       const k = el.dataset.k, arr = bcList(k);
       const code = bcP2(Math.max.apply(null, arr.map(a => +a[0]).concat([0])) + 1);
@@ -3777,10 +3783,6 @@
       if (w && it) w.value = bcWeightCode(it, false);
       if (n && it) n.value = Math.max(it.stock, 0) || '';
     } else if (k === 'lcat') { S.bcLC = t.value; draw(true); }
-    else if (t.dataset.bce) {
-      const a = bcList(t.dataset.bce)[+t.dataset.i];
-      if (a && t.value.trim()) { a[1] = t.value.trim(); bcSave(); toast('নাম সেভ হলো'); }
-    }
   });
 
   document.addEventListener('change', e => {
