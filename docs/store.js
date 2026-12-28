@@ -534,7 +534,7 @@
     const unit = l.unit || it.unit;
     const qb = r3(conv(qty, unit, it.unit));
     const rate = +l.rate || 0;
-    return { itemId: it.id, name: it.name, qty, unit, rate, amount: r2(qty * rate), qtyBase: qb, cost: r2(qb * it.cost) };
+    return { itemId: it.id, name: it.name, qty, unit, rate, amount: r2(qty * rate), qtyBase: qb, cost: r2(qb * it.cost), ...(l.bc ? { bc: String(l.bc) } : {}) };
   }
 
   function stockIssues(lines) {

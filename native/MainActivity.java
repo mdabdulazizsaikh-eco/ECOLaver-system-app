@@ -33,7 +33,29 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StorageAccessPlugin.class);
         registerPlugin(VoicePlugin.class);
         registerPlugin(BiometricPlugin.class);
+        registerPlugin(ScannerPlugin.class);
         super.onCreate(savedInstanceState);
+    }
+
+    /* QR scanner: Google's own scanner screen (needs no camera permission). It returns the text of the QR. */
+    @CapacitorPlugin(name = "Scanner")
+    public static class ScannerPlugin extends Plugin {
+        @PluginMethod
+        public void scanCode(PluginCall call) {
+            try {
+                com.google.android.gms.codescanner.GmsBarcodeScanner sc = com.google.android.gms.codescanner.GmsBarcodeScanning.getClient(getActivity());
+                sc.startScan()
+                    .addOnSuccessListener(b -> {
+                        JSObject o = new JSObject();
+                        o.put("value", b.getRawValue());
+                        call.resolve(o);
+                    })
+                    .addOnCanceledListener(() -> call.reject("cancel"))
+                    .addOnFailureListener(e -> call.reject(String.valueOf(e.getMessage())));
+            } catch (Exception e) {
+                call.reject(String.valueOf(e.getMessage()));
+            }
+        }
     }
 
     /* fingerprint: the phone's own fingerprint screen. It only answers yes or no; the app keeps its PIN as the other way in. */

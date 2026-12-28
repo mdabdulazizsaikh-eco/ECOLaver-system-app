@@ -404,7 +404,7 @@
   const sellLines = d => S[d].lines.map((l, i) => sellLine(d, l, i)).join('') || '<div class="empty" style="padding:14px">No items yet. Tap the button below.</div>';
   function addSellLine(d, id) {
     const it = D.item(id), ls = S[d].lines;
-    const ex = ls.find(l => l.itemId === id && l.unit === it.unit);
+    const ex = ls.find(l => l.itemId === id && l.unit === it.unit && !l.bc);
     if (ex) ex.qty = String(num(ex.qty) + 1);
     else ls.push({ itemId: id, qty: '1', unit: it.unit, rate: it.price || '' });
     $('#lines').innerHTML = sellLines(d); UPD[d](); toast(it.name + ' added');
@@ -1828,7 +1828,7 @@
       (b.unmatched && b.unmatched.length ? '<div class="note red">Not packed yet, so not added: ' + b.unmatched.map(esc).join(', ') + '. Pack it first, then tap Add item.</div>' : '') + (ord ? '<div class="note green">Pre-order <b>' + esc(ord.no) + '</b>: advance ' + money(ord.advance) + ' already received.</div>' : '') + '<div class="card"><h3>Customer</h3>' + (c.cust ?
         '<div class="row" style="cursor:default"><div class="ico">' + esc(c.cust.name.slice(0, 1).toUpperCase()) + '</div><div class="main"><div class="t">' + esc(c.cust.name) + '</div><div class="s ' + balLabel('customers', c.cust.balance).c + '">' + balLabel('customers', c.cust.balance).t + '</div></div>' + (ord ? '' : '<button class="btn sm ghost" data-act="billCust">Change</button>') + '</div>' :
         '<div class="field"><label>Name (optional)</label><input placeholder="Walk-in customer" value="' + esc(b.walkName) + '" data-in="f" data-d="bill" data-f="walkName"></div><div class="field"><label>Mobile number (optional, saves the customer)</label><input type="tel" inputmode="tel" value="' + esc(b.walkPhone) + '" data-in="f" data-d="bill" data-f="walkPhone"></div><button class="btn ghost block" data-act="billCust">' + ic('user') + 'Choose saved customer (for due / advance)</button>') + '</div>' +
-      '<div class="card"><h3>Items</h3><div id="lines">' + sellLines('bill') + '</div><button class="btn block" data-act="addLine" data-d="bill">' + ic('plus') + 'Add item</button></div>' +
+      '<div class="card"><h3>Items</h3><div id="lines">' + sellLines('bill') + '</div><div class="btns"><button class="btn block" data-act="addLine" data-d="bill">' + ic('plus') + 'Add item</button><button class="btn primary block" data-act="bcScan">' + ic('tag') + 'QR স্ক্যান</button></div></div>' +
       '<div class="card"><div class="field"><label>' + (c.mem ? 'Extra discount on top of member discount (₹)' : 'Discount (₹)') + '</label><input type="number" inputmode="decimal" value="' + esc(b.discount) + '" placeholder="0" data-in="f" data-d="bill" data-f="discount"></div>' +
       (c.cust ? '<div class="field"><label>Paid now (₹)</label><input id="paidIn" type="number" inputmode="decimal" value="' + (b.paid === null ? c.auto : esc(b.paid)) + '" data-in="f" data-d="bill" data-f="paid"></div><div class="btns" style="margin:-4px 0 12px"><button class="btn sm ghost" data-act="paidFull">Full amount</button><button class="btn sm ghost" data-act="paidNone">Nothing (keep as due)</button></div>' : '<div class="note green">Walk-in bills are paid in full. Choose a saved customer to keep a due.</div>') +
       '<div class="field" style="margin-bottom:0"><label>Payment method</label>' + methodSeg('bill', b.method) + '</div></div>' +
@@ -2028,7 +2028,7 @@
       }).join('') +
       '<div class="card"><div class="field"><label>Labour cost for this packing (₹)</label><input type="number" inputmode="decimal" placeholder="0" value="' + esc(S.pack.labour) + '" data-in="f" data-d="pack" data-f="labour"><div class="hint">Optional. Shared equally across all the packets made now, and added to the packet cost.</div></div>' +
       '<div class="field" style="margin-bottom:0"><label>Other cost for this packing: gas... (₹)</label><input type="number" inputmode="decimal" placeholder="0" value="' + esc(S.pack.extra) + '" data-in="f" data-d="pack" data-f="extra"><div class="hint">Optional. Shared across the packets by weight.</div></div></div>' +
-      '<div class="tbox" id="ptot">' + packTotals() + '</div><div class="sticky-save"><button class="btn primary block" data-act="packSave">Pack now</button></div></div>';
+      bcPackCard() + '<div class="tbox" id="ptot">' + packTotals() + '</div><div class="sticky-save"><button class="btn primary block" data-act="packSave">Pack now</button></div></div>';
   };
   SCREENS.packings = () => top('Packing History', pl(D.state.batches.length, 'entry', 'entries')) + '<div class="page"><div class="card">' +
     (D.state.batches.slice().sort((a, b) => b.ts - a.ts).slice(0, 100).map(b => '<div class="row" data-act="batchOpen" data-id="' + b.id + '"><div class="ico blue">' + ic('pack') + '</div><div class="main"><div class="t">' + esc(b.rawName) + '</div><div class="s">' + billWhen(b) + ' · ' + b.entries.map(e => e.count + ' × ' + esc(e.name.replace(b.rawName, '').trim())).join(', ') + '</div></div><div class="end"><b>' + money(b.total) + '</b></div></div>').join('') || empty('pack', 'Nothing packed yet', 'Use "Pack Products" to start.')) + '</div></div>';
@@ -2119,7 +2119,7 @@
 
   /* ---------- MORE / REPORTS / SETTINGS ---------- */
   SCREENS.more = () => top('More', 'Everything else') + '<div class="page"><div class="card">' +
-    [['pack', 'blue', 'Pack Products', 'Turn raw material into packets', 'pack'], ['wallet', 'green', 'Investors & Expenses', 'Investors, shop building costs, PDF statement', 'fund'], ['clip', 'gold', 'Orders', 'Customer and vendor orders, pre-orders with advance', 'orders'], ['users', 'gold', 'Family Cards', 'Members and member discount', 'cards'], ['receipt', '', 'All bills', 'Search old bills', 'invoices'], ['clip', '', 'Packing history', 'What you packed before', 'packings'], ['alert', 'red', 'Almost-finished limits', 'Set per product when it shows as almost finished', 'lowLimits'], ['users', 'gold', 'Partners & Profit', 'Shares, extra investment, profit split (own PIN)', 'partners'], ['clip', '', 'Deleted data', 'A copy of everything you deleted', 'trash'], ['chart', '', 'Reports', 'Sales, profit, cash', 'reports'], ['gear', '', 'Settings & backup', 'Logo, address, backup', 'settings']]
+    [['pack', 'blue', 'Pack Products', 'Turn raw material into packets', 'pack'], ['wallet', 'green', 'Investors & Expenses', 'Investors, shop building costs, PDF statement', 'fund'], ['clip', 'gold', 'Orders', 'Customer and vendor orders, pre-orders with advance', 'orders'], ['tag', 'gold', 'Batch Barcodes', 'QR code for every packed batch, scan to make a bill', 'barcodes'], ['users', 'gold', 'Family Cards', 'Members and member discount', 'cards'], ['receipt', '', 'All bills', 'Search old bills', 'invoices'], ['clip', '', 'Packing history', 'What you packed before', 'packings'], ['alert', 'red', 'Almost-finished limits', 'Set per product when it shows as almost finished', 'lowLimits'], ['users', 'gold', 'Partners & Profit', 'Shares, extra investment, profit split (own PIN)', 'partners'], ['clip', '', 'Deleted data', 'A copy of everything you deleted', 'trash'], ['chart', '', 'Reports', 'Sales, profit, cash', 'reports'], ['gear', '', 'Settings & backup', 'Logo, address, backup', 'settings']]
       .map(a => '<div class="row" data-act="goto" data-n="' + a[4] + '"><div class="ico ' + a[1] + '">' + ic(a[0]) + '</div><div class="main"><div class="t">' + a[2] + '</div><div class="s">' + a[3] + '</div></div></div>').join('') + '</div></div>';
 
   /* ---------- INVESTORS & SHOP EXPENSES ---------- */
@@ -3071,10 +3071,12 @@
     /* pack */
     packSave() {
       try {
+        const bcO = bcReadPack();
         const b = D.pack({ rawId: S.pack.rawId, entries: packEntries(), extra: num(S.pack.extra), labour: num(S.pack.labour) });
         S.pack = null;
+        const bcL = bcO ? bcMakeAfterPack(b, bcO) : [];
         openSheet('<div class="success"><div class="tick">' + ic('check') + '</div><b style="font-size:18px">Packed</b><p class="mut" style="margin:4px 0 12px">Raw and packaging stock reduced automatically</p></div><div class="card" style="padding:8px 12px">' +
-          b.entries.map(e => '<div class="kv"><span>' + esc(e.name) + ' × ' + e.count + '</span><b>' + money(e.unitCost) + ' each</b></div>').join('') + '</div><button class="btn primary block" data-act="packDone">Done</button>');
+          b.entries.map(e => '<div class="kv"><span>' + esc(e.name) + ' × ' + e.count + '</span><b>' + money(e.unitCost) + ' each</b></div>').join('') + '</div>' + bcPackDoneHtml(bcL) + '<button class="btn primary block" data-act="packDone">Done</button>');
       } catch (e) { toast(e.message, 1); }
     },
     packDone() { closeSheet(); S.flt.stock = 'product'; tab('stock'); },
@@ -3470,6 +3472,314 @@
       if (L) $('#list').innerHTML = L();
     } else if (k === 'pq') {
       $('#plist').innerHTML = S.pick.kind === 'item' ? pickItems(t.value) : pickPeople(t.value);
+    }
+  });
+
+  /* ---------- BATCH BARCODES (one QR per batch) ---------- */
+  const BC_DEF = {
+    cats: [['01', 'মধু'], ['02', 'তেল'], ['03', 'মশলা'], ['04', 'খেজুর'], ['05', 'ড্রাই ফ্রুটস'], ['06', 'ঘি'], ['07', 'পাউডার'], ['08', 'বীজ']],
+    subs: {
+      '01': [['01', 'সরিষা'], ['02', 'লিচু'], ['03', 'খলিসা'], ['04', 'মিক্স ফুল']],
+      '02': [['01', 'সরিষা'], ['02', 'নারকেল'], ['03', 'তিল'], ['04', 'কালোজিরা']],
+      '03': [['01', 'হলুদ'], ['02', 'মরিচ'], ['03', 'ধনে'], ['04', 'জিরা']],
+      '04': [['01', 'আজওয়া'], ['02', 'মাবরুম'], ['03', 'সুক্কারি'], ['04', 'মেডজুল']],
+      '05': [['01', 'কাজু'], ['02', 'বাদাম'], ['03', 'পেস্তা'], ['04', 'কিশমিশ']],
+      '06': [['01', 'গরুর ঘি'], ['02', 'মহিষের ঘি']],
+      '07': [['01', 'হলুদ গুঁড়া'], ['02', 'মরিচ গুঁড়া'], ['03', 'ধনিয়া গুঁড়া']],
+      '08': [['01', 'চিয়া'], ['02', 'তিসি'], ['03', 'সূর্যমুখী'], ['04', 'কুমড়া']]
+    },
+    wts: [['01', '100g'], ['02', '250g'], ['03', '500g'], ['04', '1kg'], ['05', '2kg'], ['06', '5kg']],
+    quals: [['01', 'A'], ['02', 'B'], ['03', 'C']],
+    batches: [], last: {}
+  };
+  function bcd() {
+    const s = D.state.settings;
+    if (!s.bc) D.saveSettings({ bc: JSON.parse(JSON.stringify(BC_DEF)) });
+    const b = s.bc;
+    if (!b.batches) b.batches = []; if (!b.last) b.last = {};
+    return b;
+  }
+  const bcSave = () => D.saveSettings({ bc: bcd() });
+  const bcP2 = n => String(n).padStart(2, '0');
+  const bcFmt = c => c.slice(0, 2) + ' ' + c.slice(2, 4) + ' ' + c.slice(4, 6) + ' ' + c.slice(6, 8) + ' ' + c.slice(8);
+  const bcName = (arr, c) => { const a = (arr || []).find(x => x[0] === c); return a ? a[1] : c; };
+  function bcLabelParts(code) {
+    const d = bcd();
+    return { cat: bcName(d.cats, code.slice(0, 2)), sub: bcName(d.subs[code.slice(0, 2)], code.slice(2, 4)), wt: bcName(d.wts, code.slice(4, 6)), q: bcName(d.quals, code.slice(6, 8)), n: code.slice(8) };
+  }
+  const bcTitle = code => { const p = bcLabelParts(code); return p.cat + ' · ' + p.sub + ' · ' + p.wt + ' · ' + p.q; };
+  function bcAmount(txt) {
+    const m = String(txt || '').toLowerCase().replace(/\s/g, '').match(/(\d+(?:\.\d+)?)(kg|gm|g|litre|ltr|l|ml)/);
+    if (!m) return 0;
+    return +m[1] * ({ kg: 1000, g: 1, gm: 1, litre: 1000, ltr: 1000, l: 1000, ml: 1 }[m[2]]);
+  }
+  function bcWeightOf(it) {
+    let g = 0;
+    if (it && it.size && it.sizeUnit) g = (+it.size) * ({ kg: 1000, g: 1, litre: 1000, ml: 1 }[it.sizeUnit] || 0);
+    if (!g && it) g = bcAmount(it.label || it.name);
+    return g;
+  }
+  function bcWeightCode(it, make) {
+    const d = bcd(), g = bcWeightOf(it);
+    if (!g) return d.wts.length ? d.wts[0][0] : '01';
+    const f = d.wts.find(w => Math.abs(bcAmount(w[1]) - g) < 0.5);
+    if (f) return f[0];
+    if (!make) return d.wts.length ? d.wts[0][0] : '01';
+    const code = bcP2(Math.max.apply(null, d.wts.map(w => +w[0]).concat([0])) + 1);
+    d.wts.push([code, g >= 1000 ? (+(g / 1000).toFixed(3)) + 'kg' : (+g.toFixed(1)) + 'g']);
+    return code;
+  }
+  function bcSold(code) {
+    let n = 0;
+    D.state.invoices.forEach(inv => { if (!inv.void) (inv.lines || []).forEach(l => { if (l.bc === code) n += +l.qty || 0; }); });
+    return n;
+  }
+  const bcLeft = b => Math.max(D.r3(b.qty - bcSold(b.code)), 0);
+  const bcFind = code => bcd().batches.find(b => b.code === code);
+  const bcUsed = (pos, c, sub) => bcd().batches.some(b => b.code.slice(pos, pos + 2) === c && (pos !== 2 || b.code.slice(0, 2) === sub));
+  function bcCreate(itemId, cat, sub, wt, q, qty) {
+    const d = bcd(), pre = cat + sub + wt + q;
+    const n = Math.max.apply(null, d.batches.filter(b => b.code.slice(0, 8) === pre).map(b => +b.code.slice(8)).concat([0])) + 1;
+    if (n > 999) throw new Error('এই ধরনের ব্যাচ ৯৯৯ পার হয়ে গেছে');
+    const b = { code: pre + String(n).padStart(3, '0'), itemId, qty: D.r3(+qty || 0), date: D.today(), ts: Date.now() };
+    d.batches.push(b);
+    d.last = { c: cat, s: sub, q };
+    bcSave();
+    return b;
+  }
+  const bcText = code => 'ECO' + code;
+  const bcParse = t => { const m = String(t || '').replace(/[\s-]/g, '').match(/(\d{11})/); return m ? m[1] : ''; };
+  const bcItems = () => D.state.items.filter(i => i.kind === 'product' && !i.archived);
+  const bcOpts = arr => arr.map(a => [a[0], a[0] + ' · ' + a[1]]);
+
+  /* QR pictures */
+  function bcDrawTag(x, X, Y, W, H, b, qrSize) {
+    const m = QR.make(bcText(b.code)), n = m.length, q = 3, cell = Math.max(Math.floor(qrSize / (n + q * 2)), 2), side = cell * (n + q * 2);
+    const ox = X + Math.round((W - side) / 2), oy = Y + 8;
+    x.fillStyle = '#fff'; x.fillRect(ox, oy, side, side);
+    x.fillStyle = '#000';
+    m.forEach((row, yy) => row.forEach((v, xx) => { if (v) x.fillRect(ox + (xx + q) * cell, oy + (yy + q) * cell, cell, cell); }));
+    const F = 'system-ui, Roboto, Arial, sans-serif', k = W / 310;
+    x.fillStyle = '#000'; x.textAlign = 'center';
+    x.font = 'bold ' + Math.round(24 * k) + 'px ' + F; x.fillText(bcFmt(b.code), X + W / 2, oy + side + 28 * k);
+    x.font = Math.round(19 * k) + 'px ' + F;
+    const it = D.item(b.itemId), p = bcLabelParts(b.code);
+    x.fillText(((it ? it.name : '') || p.cat).slice(0, 26), X + W / 2, oy + side + 54 * k);
+    x.fillText(p.wt + ' · ' + p.q + ' · ' + (D.state.settings.name || 'ECOLaver').slice(0, 18), X + W / 2, oy + side + 78 * k);
+  }
+  function bcPng(b, sheet) {
+    const c = document.createElement('canvas'), x = c.getContext('2d');
+    if (!sheet) { c.width = 620; c.height = 760; x.fillStyle = '#fff'; x.fillRect(0, 0, 620, 760); bcDrawTag(x, 0, 20, 620, 700, b, 520); }
+    else {
+      c.width = 1240; c.height = 1754; x.fillStyle = '#fff'; x.fillRect(0, 0, 1240, 1754);
+      const cw = 310, ch = 292;
+      for (let r = 0; r < 6; r++) for (let k = 0; k < 4; k++) {
+        const X = k * cw, Y = r * ch + 6;
+        bcDrawTag(x, X, Y, cw, ch, b, 200);
+        x.strokeStyle = '#bbb'; x.setLineDash([6, 6]); x.strokeRect(X + 3, Y - 3, cw - 6, ch - 4);
+      }
+    }
+    return c.toDataURL('image/png').split(',')[1];
+  }
+  async function bcShare(code, sheet) {
+    const b = bcFind(code); if (!b) return;
+    try {
+      const name = 'QR-' + code + (sheet ? '-sheet' : '') + '.png', data = bcPng(b, sheet);
+      if (plug('Filesystem')) await shareFile(name, data, false, 'QR ' + bcFmt(code));
+      else { const a = document.createElement('a'); a.href = 'data:image/png;base64,' + data; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+    } catch (e) { toast(e.message || 'শেয়ার হয়নি', 1); }
+  }
+
+  /* screens */
+  SCREENS.barcodes = () => {
+    const d = bcd(), list = d.batches.slice().sort((a, b) => b.ts - a.ts);
+    return top('Batch Barcodes', 'প্রতি ব্যাচে একটা QR') + '<div class="page"><div class="btns" style="margin-bottom:10px"><button class="btn primary block" data-act="bcNew">' + ic('plus') + 'নতুন ব্যাচ</button><button class="btn ghost block" data-act="goto" data-n="bcLists">' + ic('gear') + 'কোড তালিকা</button></div><div class="card">' +
+      (list.map(b => { const it = D.item(b.itemId); return '<div class="row" data-act="bcOpen" data-c="' + b.code + '"><div class="ico gold">' + ic('tag') + '</div><div class="main"><div class="t">' + esc(it ? it.name : bcTitle(b.code)) + '</div><div class="s">' + bcFmt(b.code) + ' · বাকি ' + qf(bcLeft(b)) + ' / ' + qf(b.qty) + '</div></div></div>'; }).join('') ||
+        empty('tag', 'এখনো কোনো ব্যাচ নেই', 'Pack করলে নিজে তৈরি হবে, অথবা "নতুন ব্যাচ" চাপো।')) + '</div></div>';
+  };
+  SCREENS.bcLists = () => {
+    const d = bcd(), lc = S.bcLC && d.cats.some(c => c[0] === S.bcLC) ? S.bcLC : (d.cats[0] ? d.cats[0][0] : '01');
+    const sec = (title, key, arr, note) => '<div class="card"><h3>' + title + '</h3>' + (note || '') + arr.map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="' + key + '" data-i="' + i + '" style="flex:1"><button class="btn sm ghost" data-act="bcDelEnt" data-k="' + key + '" data-i="' + i + '">×</button></div>').join('') + '<button class="btn ghost block" data-act="bcAddEnt" data-k="' + key + '">' + ic('plus') + 'নতুন যোগ</button></div>';
+    return top('কোড তালিকা', 'নাম বদলানো, নতুন যোগ করা') + '<div class="page"><div class="note">কোড নম্বর বদলায় না। শুধু নাম বদলানো যায়। যে কোড দিয়ে ব্যাচ বানানো হয়েছে সেটা মুছা যায় না।</div>' +
+      sec('ক্যাটাগরি (প্রথম ২ সংখ্যা)', 'cats', d.cats) +
+      '<div class="card"><h3>সাব-ক্যাটাগরি (দ্বিতীয় ২ সংখ্যা)</h3><div class="field"><label>কোন ক্যাটাগরির?</label><select data-bc="lcat">' + d.cats.map(c => '<option value="' + c[0] + '"' + (c[0] === lc ? ' selected' : '') + '>' + c[0] + ' · ' + esc(c[1]) + '</option>').join('') + '</select></div>' +
+      (d.subs[lc] || []).map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="subs:' + lc + '" data-i="' + i + '" style="flex:1"><button class="btn sm ghost" data-act="bcDelEnt" data-k="subs:' + lc + '" data-i="' + i + '">×</button></div>').join('') +
+      '<button class="btn ghost block" data-act="bcAddEnt" data-k="subs:' + lc + '">' + ic('plus') + 'নতুন যোগ</button></div>' +
+      sec('নেট ওয়েট (পরের ২ সংখ্যা)', 'wts', d.wts, '<div class="hint" style="margin-bottom:8px">নামে ওজন লেখো, যেমন 500g বা 1kg। Pack করার সময় এটা দেখেই নিজে ঠিক কোড বসবে।</div>') +
+      sec('কোয়ালিটি (পরের ২ সংখ্যা)', 'quals', d.quals) + '</div>';
+  };
+  function bcList(k) { const d = bcd(); if (k.indexOf('subs:') === 0) { const c = k.slice(5); return d.subs[c] || (d.subs[c] = []); } return d[k]; }
+
+  /* the QR sheet of one batch */
+  function bcOpenSheet(code) {
+    const b = bcFind(code); if (!b) return;
+    const it = D.item(b.itemId), sold = bcSold(code);
+    openSheet('<h2>' + esc(it ? it.name : bcTitle(code)) + '</h2><div style="margin:8px 0">' + qrSvg(bcText(code)) + '</div>' +
+      '<div style="text-align:center;font-weight:700;font-size:20px;letter-spacing:1px">' + bcFmt(code) + '</div><div class="mut" style="text-align:center;margin:4px 0 10px">' + esc(bcTitle(code)) + '</div>' +
+      '<div class="card" style="padding:8px 12px"><div class="kv"><span>মোট প্যাকেট</span><b>' + qf(b.qty) + '</b></div><div class="kv"><span>বিক্রি হয়েছে</span><b>' + qf(sold) + '</b></div><div class="kv"><span>বাকি</span><b>' + qf(bcLeft(b)) + '</b></div></div>' +
+      '<div class="btns"><button class="btn primary" data-act="bcImg" data-c="' + code + '">' + ic('share') + 'QR ছবি</button><button class="btn ghost" data-act="bcImg" data-c="' + code + '" data-s="1">' + ic('print') + 'স্টিকার শিট (২৪টা)</button></div>' +
+      '<div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="confNo">বন্ধ</button>' + (sold ? '' : '<button class="btn danger" data-act="bcDel" data-c="' + code + '">ব্যাচ মুছো</button>') + '</div>');
+  }
+
+  /* new batch by hand (for stock that is already there) */
+  function bcWtSelect(id, val) { const d = bcd(); return sel(id, 'নেট ওয়েট', bcOpts(d.wts), val); }
+  function bcSubOpts(c) { const d = bcd(); return (d.subs[c] || []).length ? bcOpts(d.subs[c]) : [['01', '01']]; }
+  function bcNewSheet() {
+    const d = bcd(), items = bcItems(), l = d.last || {};
+    if (!items.length) return toast('আগে প্রোডাক্ট Pack করো বা স্টকে প্রোডাক্ট যোগ করো', 1);
+    const c = l.c || d.cats[0][0], it = items[0];
+    openSheet('<h2>নতুন ব্যাচ</h2><div class="hint" style="margin-bottom:8px">যে প্রোডাক্ট স্টকে আছে তার ব্যাচ নম্বর ও QR বানাও। Pack করলে এটা নিজে হয়ে যায়।</div>' +
+      sel('bn-p', 'প্রোডাক্ট', items.map(i => [i.id, i.name + ' (স্টক ' + qf(i.stock) + ')']), it.id) +
+      sel('bn-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bn-s" ') +
+      sel('bn-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + bcWtSelect('bn-w', bcWeightCode(it, false)) + sel('bn-q', 'কোয়ালিটি', bcOpts(d.quals), l.q || '') +
+      fld('bn-n', 'এই ব্যাচে কয়টা প্যাকেট', Math.max(it.stock, 0) || '', 'number', '0') +
+      '<button class="btn primary block" data-act="bcNewSave">QR বানাও</button>');
+    const p = $('#bn-p'); if (p) p.setAttribute('data-bc', 'prod');
+  }
+
+  /* the card inside the Pack screen */
+  function bcPackCard() {
+    const d = bcd(), l = d.last || {}, c = l.c || d.cats[0][0];
+    return '<div class="card"><h3>বারকোড QR</h3><div class="field"><label><input type="checkbox" id="bp-on" checked style="width:auto;height:auto"> Pack করার সাথে সাথে ব্যাচ QR বানাও</label></div>' +
+      sel('bp-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bp-s" ') +
+      sel('bp-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + sel('bp-q', 'কোয়ালিটি', bcOpts(d.quals), l.q || '') +
+      '<div class="hint">ওজন প্যাকেটের সাইজ দেখে নিজে বসবে। ব্যাচ নম্বর নিজে বাড়বে।</div></div>';
+  }
+  function bcReadPack() {
+    const on = $('#bp-on');
+    if (!on || !on.checked) return null;
+    return { c: $('#bp-c').value, s: $('#bp-s').value, q: $('#bp-q').value };
+  }
+  function bcMakeAfterPack(b, o) {
+    const out = [];
+    b.entries.forEach(e => {
+      try { const it = D.item(e.productId); out.push(bcCreate(e.productId, o.c, o.s, bcWeightCode(it, true), o.q, e.count)); } catch (er) { toast(er.message, 1); }
+    });
+    return out;
+  }
+  const bcPackDoneHtml = list => list.length ? '<div class="card" style="padding:8px 12px"><h3>QR ব্যাচ</h3>' + list.map(b => '<div class="row" data-act="bcOpen" data-c="' + b.code + '"><div class="ico gold">' + ic('tag') + '</div><div class="main"><div class="t">' + bcFmt(b.code) + '</div><div class="s">' + esc((D.item(b.itemId) || {}).name || '') + ' · ' + qf(b.qty) + ' পিস · QR দেখতে চাপো</div></div></div>').join('') + '</div>' : '';
+
+  /* scanning */
+  async function bcScanOnce() {
+    const sc = plug('Scanner');
+    if (sc && sc.scanCode) {
+      try { const r = await sc.scanCode(); return (r && r.value) || ''; }
+      catch (e) { if (/cancel/i.test(String(e && e.message || e))) return ''; toast('স্ক্যানার খোলেনি, অন্য উপায়ে চেষ্টা করছি', 1); }
+    }
+    return bcWebScan();
+  }
+  function bcWebScan() {
+    return new Promise(done => {
+      let stream = null, stop = false, tmr = null;
+      const end = v => { if (stop) return; stop = true; clearInterval(tmr); try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } closeSheet(); done(v || ''); };
+      S.bcEnd = end;
+      openSheet('<h2>QR স্ক্যান</h2><video id="bs-v" playsinline muted autoplay style="width:100%;border-radius:12px;background:#000;max-height:46vh"></video><div class="mut" id="bs-m" style="margin:6px 0">ক্যামেরা খুলছে...</div>' +
+        '<div class="field"><label>অথবা কোডের ১১ সংখ্যা লেখো</label><input id="bs-t" inputmode="numeric" placeholder="01020301007"></div><div class="btns"><button class="btn ghost" data-act="bcWebEnd">বন্ধ</button><button class="btn primary" data-act="bcWebOk">ঠিক আছে</button></div>');
+      (async () => {
+        try {
+          if (!window.BarcodeDetector) throw new Error('no');
+          const det = new BarcodeDetector({ formats: ['qr_code'] });
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          const v = $('#bs-v'); if (!v) return stop || end('');
+          v.srcObject = stream; await v.play(); $('#bs-m').textContent = 'QR ক্যামেরার সামনে ধরো';
+          tmr = setInterval(async () => { try { const r = await det.detect(v); if (r && r[0] && r[0].rawValue) end(r[0].rawValue); } catch (e) { } }, 300);
+        } catch (e) { const m = $('#bs-m'); if (m) m.textContent = 'এই ফোনে ক্যামেরা স্ক্যান চালু করা গেল না। নিচে কোড লিখে দাও।'; }
+      })();
+    });
+  }
+  function bcPick(text) {
+    return new Promise(res => {
+      const code = bcParse(text), b = code && bcFind(code);
+      if (!b) { toast('এই QR আমাদের ব্যাচের নয়', 1); return res('bad'); }
+      const it = D.item(b.itemId);
+      if (!it) { toast('এই ব্যাচের প্রোডাক্ট আর নেই', 1); return res('bad'); }
+      const inBill = S.bill ? S.bill.lines.filter(l => l.bc === code).reduce((s, l) => s + num(l.qty), 0) : 0, avail = D.r3(bcLeft(b) - inBill);
+      if (avail <= 0) { toast('এই ব্যাচের সব প্যাকেট বিক্রি হয়ে গেছে', 1); return res('bad'); }
+      S.bcR = { res, code, avail, q: 1 };
+      openSheet('<h2>' + esc(it.name) + '</h2><div class="mut">' + esc(bcTitle(code)) + ' · ব্যাচ ' + code.slice(8) + '</div><div class="mut" style="margin:4px 0 10px">বাকি ' + qf(avail) + ' · দাম ' + money(it.price || 0) + '</div>' +
+        '<div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:10px 0 16px"><button class="btn ghost" data-act="bcQ" data-d="-1" style="font-size:24px;width:56px">−</button><b id="bcq" style="font-size:30px;min-width:50px;text-align:center">1</b><button class="btn ghost" data-act="bcQ" data-d="1" style="font-size:24px;width:56px">+</button></div>' +
+        '<button class="btn primary block" data-act="bcAdd" data-more="1">বিলে যোগ করো, আবার স্ক্যান</button><button class="btn block" style="margin-top:8px" data-act="bcAdd" data-more="0">বিলে যোগ করো</button><button class="btn ghost block" style="margin-top:8px" data-act="bcSkip">বাতিল</button>');
+    });
+  }
+  function bcAddToBill(code, q) {
+    const b = bcFind(code), it = D.item(b.itemId);
+    if (!S.bill) S.bill = newBill({});
+    const ex = S.bill.lines.find(l => l.bc === code);
+    if (ex) ex.qty = String(num(ex.qty) + q);
+    else S.bill.lines.push({ itemId: it.id, qty: String(q), unit: it.unit, rate: it.price || '', bc: code });
+    if (cur.n === 'bill' && $('#lines')) { $('#lines').innerHTML = sellLines('bill'); UPD.bill(); }
+    toast(it.name + ' × ' + q + ' যোগ হলো');
+  }
+
+  Object.assign(ACT, {
+    bcNew() { bcNewSheet(); },
+    bcOpen(el) { bcOpenSheet(el.dataset.c); },
+    bcImg(el) { bcShare(el.dataset.c, !!el.dataset.s); },
+    async bcDel(el) {
+      const c = el.dataset.c; closeSheet();
+      const ok = await confirmSheet({ title: 'এই ব্যাচ মুছবে?', text: 'শুধু QR ব্যাচের হিসাব যাবে। স্টক বদলাবে না।', ok: 'মুছো', danger: true });
+      if (!ok) return;
+      const d = bcd(); d.batches = d.batches.filter(b => b.code !== c); bcSave(); draw(true);
+    },
+    bcNewSave() {
+      try {
+        const id = $('#bn-p').value, it = D.item(id), qty = num($('#bn-n').value);
+        if (!it) return toast('প্রোডাক্ট বেছে নাও', 1);
+        if (qty <= 0) return toast('প্যাকেটের সংখ্যা লেখো', 1);
+        const b = bcCreate(id, $('#bn-c').value, $('#bn-s').value, $('#bn-w').value, $('#bn-q').value, qty);
+        closeSheet(); draw(true); bcOpenSheet(b.code);
+      } catch (e) { toast(e.message, 1); }
+    },
+    bcAddEnt(el) {
+      const k = el.dataset.k, arr = bcList(k);
+      const code = bcP2(Math.max.apply(null, arr.map(a => +a[0]).concat([0])) + 1);
+      if (+code > 99) return toast('৯৯টার বেশি হবে না', 1);
+      arr.push([code, 'নতুন ' + code]);
+      if (k === 'cats') bcd().subs[code] = [];
+      bcSave(); draw(true);
+    },
+    bcDelEnt(el) {
+      const k = el.dataset.k, i = +el.dataset.i, arr = bcList(k), a = arr[i]; if (!a) return;
+      const used = k === 'cats' ? bcUsed(0, a[0]) : k.indexOf('subs:') === 0 ? bcUsed(2, a[0], k.slice(5)) : k === 'wts' ? bcUsed(4, a[0]) : bcUsed(6, a[0]);
+      if (used) return toast('এই কোডে ব্যাচ বানানো আছে, মুছা যাবে না', 1);
+      arr.splice(i, 1);
+      if (k === 'cats') delete bcd().subs[a[0]];
+      bcSave(); draw(true);
+    },
+    async bcScan() {
+      if (cur.n !== 'bill') return;
+      for (;;) {
+        const t = await bcScanOnce();
+        if (!t) return;
+        const r = await bcPick(t);
+        if (r !== 'more') return;
+      }
+    },
+    bcQ(el) { const r = S.bcR; if (!r) return; r.q = Math.min(Math.max(r.q + (+el.dataset.d), 1), Math.max(Math.floor(r.avail), 1)); const e = $('#bcq'); if (e) e.textContent = r.q; },
+    bcAdd(el) {
+      const r = S.bcR; if (!r) return;
+      S.bcR = null; closeSheet();
+      bcAddToBill(r.code, r.q);
+      r.res(el.dataset.more === '1' ? 'more' : 'done');
+    },
+    bcSkip() { const r = S.bcR; S.bcR = null; closeSheet(); if (r) r.res('skip'); },
+    bcWebEnd() { if (S.bcEnd) S.bcEnd(''); },
+    bcWebOk() { const v = ($('#bs-t') || {}).value; if (!bcParse(v)) return toast('১১ সংখ্যার কোড লেখো', 1); if (S.bcEnd) S.bcEnd(v); }
+  });
+
+  document.addEventListener('change', e => {
+    const t = e.target, k = t.dataset.bc;
+    if (k === 'cat') {
+      const s = $('#' + t.dataset.sub);
+      if (s) s.innerHTML = bcSubOpts(t.value).map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');
+    } else if (k === 'prod') {
+      const w = $('#bn-w'), n = $('#bn-n'), it = D.item(t.value);
+      if (w && it) w.value = bcWeightCode(it, false);
+      if (n && it) n.value = Math.max(it.stock, 0) || '';
+    } else if (k === 'lcat') { S.bcLC = t.value; draw(true); }
+    else if (t.dataset.bce) {
+      const a = bcList(t.dataset.bce)[+t.dataset.i];
+      if (a && t.value.trim()) { a[1] = t.value.trim(); bcSave(); toast('নাম সেভ হলো'); }
     }
   });
 
