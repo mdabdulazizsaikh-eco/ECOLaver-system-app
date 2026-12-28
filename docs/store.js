@@ -174,7 +174,7 @@
     const p = find(kind, id);
     amount = +amount;
     if (!p) throw new Error('Not found');
-    if (!(amount > 0)) throw new Error('Enter an amount');
+    if (!(amount > 0) || !isFinite(amount) || amount > 1e9) throw new Error('Enter an amount');
     const cust = kind === 'customers';
     const desc = note || (cust ? (advance ? 'Advance received' : 'Payment received') : (advance ? 'Advance paid' : 'Payment made'));
     ledger(p, advance ? 'advance' : 'payment', desc, -amount, '', method);
@@ -538,9 +538,10 @@
     const it = item(l.itemId);
     if (!it) throw new Error('Item missing');
     const qty = +l.qty;
+    if (!isFinite(qty) || qty <= 0 || qty > 1e7) throw new Error('Quantity is not valid');
     const unit = l.unit || it.unit;
     const qb = r3(conv(qty, unit, it.unit));
-    const rate = +l.rate || 0;
+    const rate = Math.min(Math.max(+l.rate || 0, 0), 1e8); // no negative or huge prices
     return { itemId: it.id, name: it.name, qty, unit, rate, amount: r2(qty * rate), qtyBase: qb, cost: r2(qb * it.cost), ...(l.bc ? { bc: String(l.bc) } : {}) };
   }
 
@@ -645,7 +646,7 @@
     if (!cust) throw new Error('Choose a customer');
     const lines = (d.lines || []).filter(l => +l.qty > 0 && (l.itemId || clean(l.name))).map(l => {
       const it = l.itemId ? item(l.itemId) : null;
-      const qty = +l.qty, unit = l.unit || (it ? it.unit : 'pcs'), rate = +l.rate || 0;
+      const qty = Math.min(+l.qty, 1e7), unit = l.unit || (it ? it.unit : 'pcs'), rate = Math.min(Math.max(+l.rate || 0, 0), 1e8);
       return { itemId: it ? it.id : '', name: it ? it.name : clean(l.name), qty, unit, rate, amount: r2(qty * rate) };
     });
     if (!lines.length) throw new Error('Add at least one item');
@@ -872,7 +873,8 @@
     return JSON.stringify(Object.assign({}, state, { settings }), null, 1);
   }
   function importJSON(text) {
-    const d = JSON.parse(text);
+    if (typeof text !== 'string' || text.length > 60e6) throw new Error('This file is too big to be an ECOLaver backup');
+    const d = JSON.parse(text, (k, v) => (k === '__proto__' || k === 'constructor' || k === 'prototype') ? undefined : v);
     if (!d || !Array.isArray(d.items) || !d.settings) throw new Error('This is not an ECOLaver backup file');
     if (d.v !== 2) throw new Error('This backup is from an old version of the app and cannot be used');
     const key = state.settings.geminiKey, pl = state.settings.privLock;

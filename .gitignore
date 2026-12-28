@@ -1,3 +1,9 @@
 node_modules/
 android/
 *.apk
+
+keystore/
+*.jks
+*.keystore
+.env
+key.b64.txt
