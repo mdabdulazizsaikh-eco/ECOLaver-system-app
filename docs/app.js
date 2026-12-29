@@ -2578,7 +2578,7 @@
       (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">Lock now</button><button class="btn" data-act="lockChange">Change PIN</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">Turn lock off</button>' : '<button class="btn primary block" data-act="lockSet">Set PIN</button>') +
       (NATIVE ? '<div class="btns" style="margin-top:12px"><button class="btn ' + (window.Lock.bio.isOn() ? 'ghost' : 'gold') + '" data-act="bioToggle">' + (window.Lock.bio.isOn() ? '👆 Turn fingerprint off' : '👆 Turn fingerprint on') + '</button></div><p class="mut" style="font-size:13px;margin-top:6px">When fingerprint is on, it asks for a fingerprint instead of the PIN (owner PIN and staff PIN everywhere). The PIN always stays, you can enter it if the fingerprint does not match. Anyone whose fingerprint is saved on the phone can get in.</p>' : '') + '</div>' +
       '@@backup@@<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
-      '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + '<p class="mut" style="font-size:13px;margin:10px 0 6px">Settings are backed up automatically each time you save them (only the latest copy is kept).</p><button class="btn block" data-act="sbRestore">Restore settings from last auto-backup</button>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
+      '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + '<p class="mut" style="font-size:13px;margin:10px 0 6px">Settings are backed up automatically each time you save them (only the latest copy is kept).</p><button class="btn block" data-act="sbRestore">Restore settings from last auto-backup</button><button class="btn block" style="margin-top:8px" data-act="namesEn">Make Bengali item names English</button>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
       '@@danger@@<div class="card"><h3>Danger zone</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Testing is over? Clear everything and start fresh.</p><button class="btn danger block" data-act="resetAll">Delete all business data</button><button class="btn ghost block" style="margin-top:8px" data-act="resetAll" data-full="1">Delete everything (including company details)</button></div></div>';
     const parts = {};
     all.replace(/<\/div>$/, '').split(/@@(\w+)@@/).forEach((x, i, a) => { if (i % 2 === 1) parts[x] = a[i + 1]; });
@@ -3411,6 +3411,29 @@
       D.saveSettings(o); toast('Settings restored'); draw(true);
     }
   });
+
+  /* ---- one tap: Bengali names of stock items and bill lines become English (same word list as the barcode categories) ---- */
+  const NM_EXTRA = { 'কেজি': 'kg', 'গ্রাম': 'g', 'লিটার': 'L', 'পিস': 'pcs', 'চিনি': 'Sugar', 'গুড়': 'Jaggery', 'লবণ': 'Salt', 'নুন': 'Salt', 'আখরোট': 'Walnut', 'কাঠবাদাম': 'Almond', 'চিনাবাদাম': 'Peanut', 'গুঁড়ো': 'Powder', 'গুড়ো': 'Powder', 'লঙ্কা': 'Chilli', 'আদা': 'Ginger', 'রসুন': 'Garlic', 'সর্ষের': 'Mustard', 'সরষের': 'Mustard', 'সর্ষে': 'Mustard', 'সরষে': 'Mustard', 'গরম মশলা': 'Garam Masala', 'চা': 'Tea', 'সাবান': 'Soap', 'শ্যাম্পু': 'Shampoo', 'প্যাকেট': 'Packet', 'বোতল': 'Bottle', 'বয়াম': 'Jar' };
+  function nmEn(t) {
+    if (!t || !/[ঀ-৿]/.test(t)) return t;
+    const all = Object.assign({}, BC_EN, NM_EXTRA), keys = Object.keys(all).sort((a, b) => b.length - a.length);
+    let o = String(t);
+    keys.forEach(k => { o = o.split(k).join(all[k]); });
+    o = o.replace(/([A-Za-z])(ের|র|কে|য়ের|ের)(?=\s|$)/g, '$1'); // Bengali endings like -র (of) after a converted word
+    return o.replace(/\s+/g, ' ').trim();
+  }
+  Object.assign(ACT, {
+    async namesEn() {
+      const st = D.state; let n = 0, left = 0;
+      const fix = (o, k) => { if (o && typeof o[k] === 'string' && /[ঀ-৿]/.test(o[k])) { const v = nmEn(o[k]); if (v !== o[k]) { o[k] = v; n++; } if (/[ঀ-৿]/.test(o[k])) left++; } };
+      const ok = await confirmSheet({ title: 'Make names English?', text: 'Bengali words like মধু and খেজুর in your stock items and bill lines will be written in English (Honey, Dates). Names that are not in the word list stay as they are. Tip: take a backup first.', ok: 'Convert' });
+      if (!ok) return;
+      (st.items || []).forEach(i => { fix(i, 'name'); fix(i, 'rawName'); });
+      ['invoices', 'purchases', 'orders', 'vorders'].forEach(k => (st[k] || []).forEach(d => (d.lines || []).forEach(l => { fix(l, 'name'); fix(l, 'rawName'); fix(l, 'pname'); })));
+      D.saveSettings({}); S.bill = S.buy = S.order = S.pack = null;
+      toast(n ? n + ' names changed' + (left ? ', ' + left + ' left (not in the word list)' : '') : 'No Bengali names found'); draw(true);
+    }
+  });
   const V = s => { const e = $(s); return e ? e.value : ''; };
   Object.assign(ACT, {
     invNew() { invSheet(); }, invEdit(el) { invSheet(el.dataset.id); },
@@ -3533,26 +3556,33 @@
 
   /* ---------- BATCH BARCODES (one QR per batch) ---------- */
   const BC_DEF = {
-    cats: [['01', 'মধু'], ['02', 'তেল'], ['03', 'মশলা'], ['04', 'খেজুর'], ['05', 'ড্রাই ফ্রুটস'], ['06', 'ঘি'], ['07', 'পাউডার'], ['08', 'বীজ']],
+    cats: [['01', 'Honey'], ['02', 'Oil'], ['03', 'Spices'], ['04', 'Dates'], ['05', 'Dry Fruits'], ['06', 'Ghee'], ['07', 'Powder'], ['08', 'Seeds']],
     subs: {
-      '01': [['01', 'সরিষা'], ['02', 'লিচু'], ['03', 'খলিসা'], ['04', 'মিক্স ফুল']],
-      '02': [['01', 'সরিষা'], ['02', 'নারকেল'], ['03', 'তিল'], ['04', 'কালোজিরা']],
-      '03': [['01', 'হলুদ'], ['02', 'মরিচ'], ['03', 'ধনে'], ['04', 'জিরা']],
-      '04': [['01', 'আজওয়া'], ['02', 'মাবরুম'], ['03', 'সুক্কারি'], ['04', 'মেডজুল']],
-      '05': [['01', 'কাজু'], ['02', 'বাদাম'], ['03', 'পেস্তা'], ['04', 'কিশমিশ']],
-      '06': [['01', 'গরুর ঘি'], ['02', 'মহিষের ঘি']],
-      '07': [['01', 'হলুদ গুঁড়া'], ['02', 'মরিচ গুঁড়া'], ['03', 'ধনিয়া গুঁড়া']],
-      '08': [['01', 'চিয়া'], ['02', 'তিসি'], ['03', 'সূর্যমুখী'], ['04', 'কুমড়া']]
+      '01': [['01', 'Mustard'], ['02', 'Litchi'], ['03', 'Khalisha'], ['04', 'Mixed Flower']],
+      '02': [['01', 'Mustard'], ['02', 'Coconut'], ['03', 'Sesame'], ['04', 'Black Cumin']],
+      '03': [['01', 'Turmeric'], ['02', 'Chilli'], ['03', 'Coriander'], ['04', 'Cumin']],
+      '04': [['01', 'Ajwa'], ['02', 'Mabroom'], ['03', 'Sukkari'], ['04', 'Medjool']],
+      '05': [['01', 'Cashew'], ['02', 'Almond'], ['03', 'Pistachio'], ['04', 'Raisin']],
+      '06': [['01', 'Cow Ghee'], ['02', 'Buffalo Ghee']],
+      '07': [['01', 'Turmeric Powder'], ['02', 'Chilli Powder'], ['03', 'Coriander Powder']],
+      '08': [['01', 'Chia'], ['02', 'Flax'], ['03', 'Sunflower'], ['04', 'Pumpkin']]
     },
     wts: [['01', '100g'], ['02', '250g'], ['03', '500g'], ['04', '1kg'], ['05', '2kg'], ['06', '5kg']],
     quals: [['01', 'A'], ['02', 'B'], ['03', 'C']],
     batches: [], last: {}
   };
+  const BC_EN = {"মধু": "Honey", "তেল": "Oil", "মশলা": "Spices", "খেজুর": "Dates", "ড্রাই ফ্রুটস": "Dry Fruits", "ঘি": "Ghee", "পাউডার": "Powder", "বীজ": "Seeds", "সরিষা": "Mustard", "লিচু": "Litchi", "খলিসা": "Khalisha", "মিক্স ফুল": "Mixed Flower", "নারকেল": "Coconut", "তিল": "Sesame", "কালোজিরা": "Black Cumin", "হলুদ": "Turmeric", "মরিচ": "Chilli", "ধনে": "Coriander", "জিরা": "Cumin", "আজওয়া": "Ajwa", "মাবরুম": "Mabroom", "সুক্কারি": "Sukkari", "মেডজুল": "Medjool", "কাজু": "Cashew", "বাদাম": "Almond", "পেস্তা": "Pistachio", "কিশমিশ": "Raisin", "গরুর ঘি": "Cow Ghee", "মহিষের ঘি": "Buffalo Ghee", "হলুদ গুঁড়া": "Turmeric Powder", "মরিচ গুঁড়া": "Chilli Powder", "ধনিয়া গুঁড়া": "Coriander Powder", "চিয়া": "Chia", "তিসি": "Flax", "সূর্যমুখী": "Sunflower", "কুমড়া": "Pumpkin"};
+  const bcEnName = n => BC_EN[n] || n;
+  function bcToEnglish(b) { /* old Bengali default names become English; codes never change, your own names are left alone */
+    const fix = arr => (arr || []).forEach(x => { if (x && BC_EN[x[1]]) x[1] = BC_EN[x[1]]; });
+    fix(b.cats); Object.keys(b.subs || {}).forEach(k => fix(b.subs[k]));
+  }
   function bcd() {
     const s = D.state.settings;
     if (!s.bc) D.saveSettings({ bc: JSON.parse(JSON.stringify(BC_DEF)) });
     const b = s.bc;
     if (!b.batches) b.batches = []; if (!b.last) b.last = {};
+    if (!b.en1) { bcToEnglish(b); b.en1 = 1; }
     return b;
   }
   const bcSave = () => D.saveSettings({ bc: bcd() });
