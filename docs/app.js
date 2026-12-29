@@ -445,7 +445,8 @@
   const THANKS = 'ধন্যবাদ {name}, আবার আসবেন।';
   const voiceLang = () => D.state.settings.voiceLang || 'bn-IN';
   const dictSrc = () => D.state.settings.dictSrc === 'ai' ? 'ai' : 'phone';
-  const chLangHint = () => 'The speaker is most likely speaking ' + ({ 'bn-IN': 'Bengali (Bangla), write it in Bengali script', 'hi-IN': 'Hindi, write it in Devanagari', 'en-IN': 'English' }[voiceLang()] || 'Bengali') + '. ';
+  const chatLangV = () => D.state.settings.chatLangV || 'bn-IN'; // chat dictation language: its own setting, Bengali unless changed here
+  const chLangHint = () => 'The speaker is most likely speaking ' + ({ 'bn-IN': 'Bengali (Bangla), write it in Bengali script', 'hi-IN': 'Hindi, write it in Devanagari', 'en-IN': 'English' }[chatLangV()] || 'Bengali') + '. ';
   const voiceOn = k => D.state.settings[k] !== false;
   const thanksText = name => (D.state.settings.thanksMsg || THANKS).replace('{name}', name || '').replace(/\s+([,।!.])/g, '$1').replace(/\s+/g, ' ').trim();
   function listenOnce(lang) {
@@ -1361,7 +1362,7 @@
   }
   function chOptHtml() {
     const L = [['bn-IN', 'Bengali'], ['hi-IN', 'Hindi'], ['en-IN', 'English']], T = [['phone', 'Phone'], ['ai', 'AI']];
-    return '<div class="seg">' + L.map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="chatLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+    return '<div class="seg">' + L.map(a => '<button class="' + (chatLangV() === a[0] ? 'on' : '') + '" data-act="chatLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
       '<div class="seg"><span>Typing:</span>' + T.map(a => '<button class="' + (dictSrc() === a[0] ? 'on' : '') + '" data-act="chatSrc" data-v="' + a[0] + '">' + a[1] + ' </button>').join('') + '</div>';
   }
   function chOptRefresh() { const e = $('#chopt'); if (e) e.innerHTML = chOptHtml(); }
@@ -1695,13 +1696,13 @@
       if (v) {
         d.native = true;
         try { h = await v.addListener('partial', e => { if (e && e.text) { d.text = e.text; chDictShow(); } }); } catch (e) { }
-        const pr = v.dictate({ lang: voiceLang() });
+        const pr = v.dictate({ lang: chatLangV() });
         if (d.stop) (d.cancel ? v.cancel() : v.stopDictate()).catch(() => { });
         const res = await pr; if (res && res.text) d.text = res.text;
       } else {
         d.text = await new Promise((res, rej) => {
           const R = window.SpeechRecognition || window.webkitSpeechRecognition, rc = new R();
-          rc.lang = voiceLang(); rc.interimResults = true; rc.continuous = true;
+          rc.lang = chatLangV(); rc.interimResults = true; rc.continuous = true;
           let out = '';
           rc.onresult = e => { out = Array.from(e.results).map(x => x[0].transcript).join(' '); d.text = out; chDictShow(); };
           rc.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') rej(new Error('Could not hear the voice (' + e.error + ')')); };
@@ -2796,7 +2797,7 @@
     chatClose() { chClose(); },
     chatBig() { chSize(CH.frac < 0.7 ? 0.85 : 0.5); },
     chatLive() { chTap(); },
-    chatLang(el) { D.saveSettings({ voiceLang: el.dataset.v }); chOptRefresh(); },
+    chatLang(el) { D.saveSettings({ chatLangV: el.dataset.v }); chOptRefresh(); },
     chatSrc(el) { D.saveSettings({ dictSrc: el.dataset.v }); chOptRefresh(); toast(el.dataset.v === 'ai' ? 'From now AI will write the text (slower, but more accurate)' : 'From now the phone will write the text (instant)'); },
     async chatClear() {
       const ok = await confirmSheet({ title: 'Clear chat?', text: 'All old messages will be deleted.', ok: 'Delete' });
