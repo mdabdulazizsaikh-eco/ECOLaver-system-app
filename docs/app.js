@@ -1895,7 +1895,7 @@
       '<div class="card"><h3>Recent movement</h3>' + (mv.map(m => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(m.type) + '</div><div class="s">' + fmtDate(m.date) + (m.ref ? ' · ' + esc(m.ref) : '') + '</div></div><div class="end"><b class="' + (m.qty >= 0 ? 'pos' : 'neg') + '">' + (m.qty >= 0 ? '+' : '') + qf(m.qty) + ' ' + it.unit + '</b></div></div>').join('') || '<div class="empty" style="padding:14px">Nothing yet</div>') + '</div></div>';
   };
   /* ---------- BUY STOCK ---------- */
-  const newBuyLine = (type, pre) => type === 'pack' ? { type: 'pack', rawName: pre || '', size: '', sizeUnit: '', pname: '', qty: '', total: '' } : { type: 'raw', name: pre || '', unit: 'kg', qty: '', rate: '' };
+  const newBuyLine = (type, pre) => type === 'pack' ? { type: 'pack', rawName: pre || '', size: '', sizeUnit: '', pname: '', qty: '', total: '', ppc: '', last: '', reqS: false, reqQ: false } : { type: 'raw', name: pre || '', unit: 'kg', qty: '', rate: '' };
   const newBuy = (t, mode) => ({ mode: mode || 'buy', lines: [newBuyLine(t || 'raw')], extras: [{ label: '', amt: '' }], paid: null, from: '', method: 'Cash', orderId: '', advance: 0, advancePaid: '', expected: '' });
   const lineTotal = l => l.type === 'raw' ? num(l.qty) * num(l.rate) : num(l.total);
   /* the unit a raw material is counted in: from saved stock, or from another line in this form */
@@ -1940,11 +1940,11 @@
     if (ru && !su.includes(l.sizeUnit)) l.sizeUnit = smallUnit(ru);
     return '<div class="line"><div class="head"><span class="pill warn">Packaging</span>' + x + '</div>' +
       '<div class="field"><label>For which raw material?</label><select data-ch="packraw" data-d="buy" data-i="' + i + '"><option value="">Choose...</option>' + names.map(n => '<option' + (D.nk(n) === D.nk(l.rawName) ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>' +
-      catSel('bl' + i, l.bcat || catOf(D.findRaw(l.rawName))) +
+      catSel('bl' + i, l.bcat || catOf(D.findRaw(l.rawName)), { i: i, s: l.reqS, q: l.reqQ }) +
       '<div class="two"><div class="field"><label>Pack size</label><input type="number" inputmode="decimal" step="any" placeholder="e.g. 500" value="' + esc(l.size) + '" data-in="line" data-d="buy" data-i="' + i + '" data-f="size"></div>' +
       '<div class="field"><label>Size unit</label>' + (su.length ? '<select data-ch="sunit" data-d="buy" data-i="' + i + '">' + su.map(u => '<option' + (u === l.sizeUnit ? ' selected' : '') + '>' + u + '</option>').join('') + '</select>' : '<input value="" placeholder="Choose raw first" disabled>') + '</div></div>' +
       '<div class="field"><label>Packaging name</label><input list="packnames" placeholder="Pouch, Label, Box, Bottle..." value="' + esc(l.pname) + '" data-in="line" data-d="buy" data-i="' + i + '" data-f="pname"></div>' +
-      '<div class="two">' + inp('qty', 'Pieces bought', '0') + inp('total', 'Total price ₹', '0') + '</div><div class="amt" data-out="info-' + i + '">' + buyInfo(l, c) + '</div></div>';
+      '<div class="three">' + inp('qty', 'Pieces bought', '0') + inp('ppc', 'Price per piece ₹', '0') + inp('total', 'Total price ₹', '0') + '</div><div class="amt" data-out="info-' + i + '">' + buyInfo(l, c) + '</div></div>';
   }
   const buyLines = () => { const c = calcBuy(S.buy); return S.buy.lines.map((l, i) => buyLine(l, i, c)).join('') || '<div class="empty" style="padding:14px">Add what you bought.</div>'; };
   const buyTotals = c => S.buy.mode === 'order' ? '<div class="r"><span>Order value (expected)</span><b>' + money(c.sub) + '</b></div><div class="r big"><span>Advance paid now</span><b>' + money(num(S.buy.advancePaid)) + '</b></div><div class="r"><span>Balance to pay on arrival</span><b>' + money(Math.max(D.r2(c.sub - num(S.buy.advancePaid)), 0)) + '</b></div>' :
@@ -3026,6 +3026,13 @@
     buyPaidNone() { S.buy.paid = '0'; draw(true); },
     buySave() {
       const b = S.buy, c = calcBuy(b);
+      for (let i = 0; i < b.lines.length; i++) {
+        const l = b.lines[i]; if (l.type !== 'pack') continue;
+        const bc = l.bcat || {};
+        if ((l.reqS || l.reqQ) && !bc.c) return toast('Packaging ' + (i + 1) + ': choose the category first', 1);
+        if (l.reqS && !bc.s) return toast('Packaging ' + (i + 1) + ': sub-category is marked Required', 1);
+        if (l.reqQ && !bc.q) return toast('Packaging ' + (i + 1) + ': quality is marked Required', 1);
+      }
       const mapped = b.lines.map(l => l.type === 'raw' ? { type: 'raw', name: l.name, unit: l.unit, qty: num(l.qty), rate: num(l.rate), total: D.r2(num(l.qty) * num(l.rate)) } :
         { type: 'pack', rawName: l.rawName, size: num(l.size), sizeUnit: l.sizeUnit, pname: l.pname, qty: num(l.qty), total: num(l.total) });
       if (b.mode === 'order') {
@@ -3530,7 +3537,15 @@
     if (k === 'line') {
       const d = t.dataset.d, l = S[d].lines[+t.dataset.i];
       l[t.dataset.f] = t.value;
-      if (d === 'buy') { if (t.dataset.f === 'rate' || t.dataset.f === 'qty' || t.dataset.f === 'total' || t.dataset.f === 'size') UPD.buy(); }
+      if (d === 'buy' && l.type === 'pack' && (t.dataset.f === 'ppc' || t.dataset.f === 'total' || t.dataset.f === 'qty')) {
+        const f = t.dataset.f, r4 = x => String(Math.round(x * 10000) / 10000);
+        if (f === 'ppc') l.last = 'ppc'; else if (f === 'total') l.last = 'total';
+        if (l.last === 'ppc' && num(l.ppc) >= 0 && l.ppc !== '') { if (f !== 'total') l.total = num(l.qty) > 0 ? String(D.r2(num(l.ppc) * num(l.qty))) : l.total; }
+        else if (num(l.qty) > 0 && l.total !== '') { if (f !== 'ppc') l.ppc = r4(num(l.total) / num(l.qty)); }
+        const sync = ff => { const el = $('[data-in="line"][data-d="buy"][data-i="' + t.dataset.i + '"][data-f="' + ff + '"]'); if (el && el !== t) el.value = l[ff]; };
+        sync('ppc'); sync('total');
+      }
+      if (d === 'buy') { if (t.dataset.f === 'rate' || t.dataset.f === 'qty' || t.dataset.f === 'total' || t.dataset.f === 'ppc' || t.dataset.f === 'size') UPD.buy(); }
       else {
         const out = $('[data-out="amt-' + d + '-' + t.dataset.i + '"]');
         if (out) out.textContent = money(num(l.qty) * num(l.rate));
@@ -4000,11 +4015,13 @@
   const catQual = c => c && c.q ? bcName(bcQuals(c.c), c.q) : '';
   const catLine = it => { const c = catOf(it); return c ? [catName(c), catSub(c), catQual(c)].filter(Boolean).join(' › ') : ''; };
   function catOpts(arr, v, blank) { return '<option value="">' + blank + '</option>' + arr.map(a => '<option value="' + esc(a[0]) + '"' + (a[0] === v ? ' selected' : '') + '>' + esc(a[1]) + '</option>').join(''); }
-  function catSel(pre, cur) {
+  function catSel(pre, cur, req) {
     const d = bcd(), c = (cur && cur.c) || '';
+    /* req = { i, s, q }: packaging lines show a "Required" tick under Sub-category and Quality (ticked = cannot save without it) */
+    const rq = f => req ? '<label class="reqchk" style="display:flex;gap:6px;align-items:center;font-size:12px;margin-top:4px;color:var(--mut,#6b7a70)"><input type="checkbox" data-reqf="' + f + '" data-i="' + req.i + '"' + (req[f] ? ' checked' : '') + '> Required</label>' : '';
     return '<div class="field catbox"><label>Category</label><select id="' + pre + '-c" data-bcc="' + pre + '">' + catOpts(d.cats, c, '— not selected —') + '</select>' +
-      '<div class="two" style="margin-top:8px"><select id="' + pre + '-s" data-bcc2="' + pre + '">' + catOpts(c ? (d.subs[c] || []) : [], (cur && cur.s) || '', 'Sub-category') + '</select>' +
-      '<select id="' + pre + '-q" data-bcc2="' + pre + '">' + catOpts(c ? bcQuals(c) : [], (cur && cur.q) || '', 'Quality') + '</select></div></div>';
+      '<div class="two" style="margin-top:8px"><div><select id="' + pre + '-s" data-bcc2="' + pre + '">' + catOpts(c ? (d.subs[c] || []) : [], (cur && cur.s) || '', 'Sub-category') + '</select>' + rq('s') + '</div>' +
+      '<div><select id="' + pre + '-q" data-bcc2="' + pre + '">' + catOpts(c ? bcQuals(c) : [], (cur && cur.q) || '', 'Quality') + '</select>' + rq('q') + '</div></div></div>';
   }
   function catRead(pre) {
     const c = $('#' + pre + '-c');
@@ -4014,6 +4031,7 @@
   function catStore(pre) { const m = /^bl(\d+)$/.exec(pre); if (m && S.buy && S.buy.lines[+m[1]]) S.buy.lines[+m[1]].bcat = catRead(pre); }
   document.addEventListener('change', e => {
     const t = e.target;
+    if (t.dataset.reqf) { const l = S.buy && S.buy.lines[+t.dataset.i]; if (l) l[t.dataset.reqf === 's' ? 'reqS' : 'reqQ'] = t.checked; return; }
     if (t.dataset.bcc) {
       const pre = t.dataset.bcc, d = bcd(), c = t.value, s = $('#' + pre + '-s'), q = $('#' + pre + '-q');
       if (s) s.innerHTML = catOpts(c ? (d.subs[c] || []) : [], '', 'Sub-category');
