@@ -1920,6 +1920,17 @@
     if (share > 0.005) s += '<br><b>Real cost: ' + money(D.r2((t + share) / q)) + ' per ' + u + '</b> <span class="mut">(extra share ' + money(D.r2(share)) + ')</span>';
     return s;
   }
+  /* raw materials for the packaging dropdown, grouped by the category they were added under */
+  function packRawOpts(names, cur) {
+    const groups = {}, order = [];
+    names.forEach(n => {
+      const ex = D.findRaw(n), fl = S.buy.lines.find(x => x.type === 'raw' && D.nk(x.name) === D.nk(n));
+      const c = (fl && fl.bcat && fl.bcat.c) ? fl.bcat : catOf(ex), g = c ? catName(c) : 'No category';
+      if (!groups[g]) { groups[g] = []; order.push(g); }
+      groups[g].push('<option value="' + esc(n) + '"' + (D.nk(n) === D.nk(cur) ? ' selected' : '') + '>' + esc(n) + (c && catSub(c) ? ' · ' + esc(catSub(c)) : '') + '</option>');
+    });
+    return order.map(g => '<optgroup label="' + esc(g) + '">' + groups[g].join('') + '</optgroup>').join('');
+  }
   function buyLine(l, i, c) {
     const x = '<button class="x" data-act="lineDel" data-d="buy" data-i="' + i + '">×</button>';
     const inp = (f, label, ph, step) => '<div class="field"><label>' + label + '</label><input type="number" inputmode="decimal" step="any" placeholder="' + (ph || '') + '" value="' + esc(l[f]) + '" data-in="line" data-d="buy" data-i="' + i + '" data-f="' + f + '"></div>';
@@ -1939,7 +1950,7 @@
     const ru = rawUnitOf(l.rawName), su = ru ? D.compat(ru) : [];
     if (ru && !su.includes(l.sizeUnit)) l.sizeUnit = smallUnit(ru);
     return '<div class="line"><div class="head"><span class="pill warn">Packaging</span>' + x + '</div>' +
-      '<div class="field"><label>For which raw material?</label><select data-ch="packraw" data-d="buy" data-i="' + i + '"><option value="">Choose...</option>' + names.map(n => '<option' + (D.nk(n) === D.nk(l.rawName) ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></div>' +
+      '<div class="field"><label>For which raw material?</label><select data-ch="packraw" data-d="buy" data-i="' + i + '"><option value="">Choose...</option>' + packRawOpts(names, l.rawName) + '</select></div>' +
       catSel('bl' + i, l.bcat || catOf(D.findRaw(l.rawName)), { i: i, s: l.reqS, q: l.reqQ }) +
       '<div class="two"><div class="field"><label>Pack size</label><input type="number" inputmode="decimal" step="any" placeholder="e.g. 500" value="' + esc(l.size) + '" data-in="line" data-d="buy" data-i="' + i + '" data-f="size"></div>' +
       '<div class="field"><label>Size unit</label>' + (su.length ? '<select data-ch="sunit" data-d="buy" data-i="' + i + '">' + su.map(u => '<option' + (u === l.sizeUnit ? ' selected' : '') + '>' + u + '</option>').join('') + '</select>' : '<input value="" placeholder="Choose raw first" disabled>') + '</div></div>' +
@@ -4087,6 +4098,7 @@
       S.buy.lines[+t.dataset.i].sizeUnit = t.value; UPD.buy();
     } else if (ch === 'packraw') {
       const l = S.buy.lines[+t.dataset.i]; l.rawName = t.value; l.sizeUnit = '';
+      { const fl = S.buy.lines.find(x => x.type === 'raw' && D.nk(x.name) === D.nk(t.value)), c = (fl && fl.bcat && fl.bcat.c) ? fl.bcat : catOf(D.findRaw(t.value)); l.bcat = c ? { c: c.c, s: '', q: '' } : null; } // packaging takes the raw material's category only (all sub-categories and qualities)
       $('#lines').innerHTML = buyLines(); UPD.buy();
     } else if (ch === 'rname') {
       if (S.buy.lines.some(l => l.type === 'pack') || D.findRaw(t.value)) { $('#lines').innerHTML = buyLines(); UPD.buy(); }

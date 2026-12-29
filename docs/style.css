@@ -274,3 +274,6 @@ body.recording #amic{z-index:61;transform:scale(1.15)}
 
 #chopt{display:flex;gap:8px;padding:0 12px 6px;flex-wrap:wrap}#chopt .seg{margin:0;padding:3px;flex:1;min-width:150px;align-items:center}#chopt .seg button{padding:5px 8px;font-size:13px}#chopt .seg span{padding:0 4px;font-size:13px;color:var(--mut);white-space:nowrap}
 .grp{padding:12px 6px 4px;font-weight:700;font-size:13px;letter-spacing:.3px;color:var(--mut,#667)}.catbox select{width:100%}
+
+.field .reqchk{display:flex;gap:6px;align-items:center;font-size:12px;margin:4px 0 0;font-weight:500}
+.field .reqchk input[type=checkbox]{width:18px;height:18px;min-width:18px;padding:0;margin:0;border-radius:4px;box-shadow:none;accent-color:var(--g6)}
