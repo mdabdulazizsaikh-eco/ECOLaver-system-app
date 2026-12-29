@@ -238,24 +238,24 @@
       const sub = D.r2(D.sum(lines.map(l => l.total))), extra = D.r2(D.sum(extras.map(e => e.amount)));
       const paid = Math.max(+a.paid, 0);
       const d = { from: vendor, lines, paid, extra, extras, method: method(a.method), date: whenOf(a) || undefined };
-      return { title: 'মাল কেনা (স্টকে উঠবে)',
+      return { title: 'Purchase (goes to stock)',
         rows: rows(lines.map(l => [lineText(l), q(l.qty, l.type === 'pack' ? 'pcs' : l.unit) + ' · ' + money(l.total)])
-          .concat([['কার থেকে', vendor || 'Market (Cash)'], ].concat(extras.map(e => ['অতিরিক্ত: ' + e.label, money(e.amount)])).concat([['অতিরিক্ত মোট', extras.length > 1 ? money(extra) : ''], ['মোট', money(sub + extra)], ['দেওয়া হলো', money(paid)], ['বাকি', sub - paid > 0.005 ? money(sub - paid) : ''], ['পেমেন্ট', d.method]]))),
+          .concat([['From', vendor || 'Market (Cash)'], ].concat(extras.map(e => ['Extra: ' + e.label, money(e.amount)])).concat([['Extra total', extras.length > 1 ? money(extra) : ''], ['Total', money(sub + extra)], ['Paid', money(paid)], ['Due', sub - paid > 0.005 ? money(sub - paid) : ''], ['Payment', d.method]]))),
         commit: () => { const p = D.purchase(d); return { no: p.no }; } };
     },
     draft_new_item(a) {
       const D = DB(), d = { name: D.clean(a.name), unit: D.UNITS.includes(a.unit) ? a.unit : fail('Ask the unit: kg, g, litre, ml or pcs'), stock: +a.stock || 0, cost: +a.cost || 0, price: +a.price || 0 };
-      return { title: 'নতুন জিনিস স্টক লিস্টে', rows: rows([['নাম', d.name], ['স্টক', q(d.stock, d.unit)], ['কেনা দাম (প্রতি ' + d.unit + ')', d.cost ? money(d.cost) : ''], ['বিক্রির দাম', d.price ? money(d.price) : '']]), commit: () => ({ name: D.addItem(d).name }) };
+      return { title: 'New item in the stock list', rows: rows([['Name', d.name], ['Stock', q(d.stock, d.unit)], ['Buying price (per ' + d.unit + ')', d.cost ? money(d.cost) : ''], ['Selling price', d.price ? money(d.price) : '']]), commit: () => ({ name: D.addItem(d).name }) };
     },
     draft_stock_correction(a) {
       const D = DB(), it = findItem(a.item), n = +a.new_stock;
       if (!(n >= 0)) fail('Ask the real stock');
-      return { title: 'স্টক সংশোধন', rows: rows([['জিনিস', it.name], ['আগে', q(it.stock, it.unit)], ['এখন হবে', q(n, it.unit)], ['কারণ', D.clean(a.reason)]]), commit: () => { D.stockAdjust(it.id, n, a.reason); return { name: it.name, stock: n }; } };
+      return { title: 'Stock correction', rows: rows([['Item', it.name], ['Before', q(it.stock, it.unit)], ['Will become', q(n, it.unit)], ['Reason', D.clean(a.reason)]]), commit: () => { D.stockAdjust(it.id, n, a.reason); return { name: it.name, stock: n }; } };
     },
     draft_price(a) {
       const D = DB(), it = findItem(a.item), price = +a.price;
       if (!(price > 0)) fail('Ask the new price');
-      return { title: 'দাম বদল', rows: [['জিনিস', it.name], ['আগের দাম', money(it.price)], ['নতুন দাম', money(price)]], commit: () => { D.updateItem(it.id, { name: it.name, price, low: it.low }); return { name: it.name, price }; } };
+      return { title: 'Price change', rows: [['Item', it.name], ['Old price', money(it.price)], ['New price', money(price)]], commit: () => { D.updateItem(it.id, { name: it.name, price, low: it.low }); return { name: it.name, price }; } };
     },
     draft_packing(a) {
       const D = DB(), raw = match(D.rawItems(), a.raw, 'raw material');
@@ -275,7 +275,7 @@
       const labour = Math.max(+a.labour || 0, 0), extra = Math.max(+a.extra_cost || 0, 0);
       const plan = D.packPlan(raw.id, entries, extra, labour);
       if (plan.short.length) fail('Not enough stock: ' + plan.short.map(s => s.name + ' need ' + s.need + ' have ' + s.have).join('; '));
-      return { title: 'প্যাকিং', rows: rows([['কাঁচামাল', raw.name + ' · ' + q(plan.rawNeed, raw.unit) + ' লাগবে']].concat(entries.map(e => [e.label + ' প্যাকেট', e.count + ' টা' + (e.price ? ' · দাম ' + money(e.price) : '')])).concat([['লেবার খরচ', labour ? money(labour) : ''], ['অন্য খরচ', extra ? money(extra) : ''], ['প্রতি প্যাকেটের খরচ', plan.rows.map(r => r.group.label + ' ' + money(r.cost)).join(', ')], ['মোট খরচ', money(plan.totalCost)]])),
+      return { title: 'Packing', rows: rows([['Raw material', raw.name + ' · ' + q(plan.rawNeed, raw.unit) + ' needed']].concat(entries.map(e => [e.label + ' packets', e.count + ' pcs' + (e.price ? ' · price ' + money(e.price) : '')])).concat([['Labour cost', labour ? money(labour) : ''], ['Other cost', extra ? money(extra) : ''], ['Cost per packet', plan.rows.map(r => r.group.label + ' ' + money(r.cost)).join(', ')], ['Total cost', money(plan.totalCost)]])),
         commit: () => { D.pack({ rawId: raw.id, entries, labour, extra }); return { raw: raw.name }; } };
     },
     draft_person(a) {
@@ -283,24 +283,24 @@
       if (a.mobile && ph.length !== 10) fail('Mobile number must be 10 digits');
       const same = live(D.state[kind]).find(x => D.nk(x.name) === D.nk(name) || (ph && D.digits(x.phone) === ph));
       if (same) fail('Already saved: ' + same.name + ' ' + (same.phone || ''));
-      return { title: kind === 'customers' ? 'নতুন কাস্টমার' : 'নতুন ভেন্ডর', rows: rows([['নাম', name], ['মোবাইল', ph], ['ঠিকানা', D.clean(a.address)]]), commit: () => ({ name: D.addPerson(kind, { name, phone: ph, address: a.address }).name }) };
+      return { title: kind === 'customers' ? 'New customer' : 'New vendor', rows: rows([['Name', name], ['Mobile', ph], ['Address', D.clean(a.address)]]), commit: () => ({ name: D.addPerson(kind, { name, phone: ph, address: a.address }).name }) };
     },
     draft_payment(a) {
       const D = DB(), kind = kindList(a.kind), cust = kind === 'customers';
       const x = match(live(D.state[kind]), a.name, cust ? 'customer' : 'vendor'), amt = D.r2(+a.amount), m = method(a.method);
       if (!(amt > 0)) fail('Ask the amount');
-      return { title: cust ? 'কাস্টমারের টাকা জমা' : 'ভেন্ডরকে টাকা দেওয়া', rows: rows([['নাম', x.name], ['টাকা', money(amt)], ['পেমেন্ট', m], ['ধরন', a.advance ? 'অ্যাডভান্স' : ''], ['আগের হিসাব', money(x.balance)], ['পরে হবে', money(x.balance - amt)]]),
+      return { title: cust ? 'Customer payment received' : 'Payment to vendor', rows: rows([['Name', x.name], ['Amount', money(amt)], ['Payment', m], ['Type', a.advance ? 'Advance' : ''], ['Old balance', money(x.balance)], ['New balance', money(x.balance - amt)]]),
         commit: () => ({ name: x.name, balance: D.payment(kind, x.id, amt, m, '', !!a.advance).balance }) };
     },
     draft_expense(a) {
       const D = DB(), head = match(D.state.heads, a.head, 'expense head'), source = /pocket|own|নিজ/i.test(a.source || '') ? 'pocket' : 'fund';
       const d = { headId: head.id, work: D.clean(a.work), who: a.who, amount: +a.amount, source, method: method(a.method), date: whenOf(a) || undefined };
-      return { title: 'দোকানের খরচ', rows: rows([['খাত', head.name], ['কাজ', d.work], ['কাকে', D.clean(a.who)], ['টাকা', money(d.amount)], ['কোন টাকা', source === 'fund' ? 'ইনভেস্টরের ফান্ড' : 'নিজের পকেট'], ['পেমেন্ট', d.method]]), commit: () => ({ amount: D.addSpend(d).amount }) };
+      return { title: 'Shop expense', rows: rows([['Head', head.name], ['Work', d.work], ['To whom', D.clean(a.who)], ['Amount', money(d.amount)], ['Which money', source === 'fund' ? 'Investor fund' : 'Own pocket'], ['Payment', d.method]]), commit: () => ({ amount: D.addSpend(d).amount }) };
     },
     draft_investment(a) {
       const D = DB(), name = D.clean(a.investor), old = D.state.investors.find(i => D.nk(i.name) === D.nk(name)), amt = +a.amount, m = method(a.method);
       if (!name) fail('Ask the investor name');
-      return { title: 'ইনভেস্টরের টাকা', rows: rows([['নাম', name + (old ? '' : ' (নতুন)')], ['টাকা', money(amt)], ['পেমেন্ট', m]]),
+      return { title: 'Investor money', rows: rows([['Name', name + (old ? '' : ' (new)')], ['Amount', money(amt)], ['Payment', m]]),
         commit: () => { if (!(amt > 0)) fail('Ask the amount'); const inv = old || D.addInvestor({ name }); D.addDeposit({ investorId: inv.id, amount: amt, method: m, date: whenOf(a) || undefined }); return { name: inv.name }; } };
     },
     draft_order(a) {
@@ -308,13 +308,13 @@
       const lines = (a.lines || []).map(l => { const it = findItem(l.item), unit = l.unit || it.unit; try { D.conv(1, unit, it.unit); } catch (e) { fail(it.name + ' is counted in ' + it.unit); } const rate = +l.rate > 0 ? +l.rate : (unit === it.unit ? it.price : 0); if (!(rate > 0)) fail('Ask the price of ' + it.name + ' per ' + unit); return { itemId: it.id, name: it.name, qty: +l.qty, unit, rate }; });
       const total = D.r2(D.sum(lines.map(l => l.qty * l.rate))), advance = Math.max(+a.advance || 0, 0);
       const d = { customerId: c.id, lines, advance, method: m, deliveryDate: isDate(a.delivery_date) ? a.delivery_date : '' };
-      return { title: 'কাস্টমারের প্রি-অর্ডার', rows: rows([['কাস্টমার', c.name]].concat(lines.map(l => [l.name, q(l.qty, l.unit) + ' × ' + money(l.rate)])).concat([['মোট', money(total)], ['অ্যাডভান্স', money(advance)], ['ডেলিভারি', d.deliveryDate]])), commit: () => ({ no: D.order(d).no }) };
+      return { title: 'Customer pre-order', rows: rows([['Customer', c.name]].concat(lines.map(l => [l.name, q(l.qty, l.unit) + ' × ' + money(l.rate)])).concat([['Total', money(total)], ['Advance', money(advance)], ['Delivery', d.deliveryDate]])), commit: () => ({ no: D.order(d).no }) };
     },
     draft_vendor_order(a) {
       const D = DB(), vendor = D.clean(a.vendor), advance = Math.max(+a.advance || 0, 0);
       const lines = (a.lines || []).map(l => ({ type: 'raw', name: D.clean(l.name), unit: l.unit, qty: +l.qty, total: +l.total || 0 }));
       const d = { vendor, lines, advance, method: method(a.method) };
-      return { title: 'ভেন্ডরকে প্রি-অর্ডার', rows: rows([['ভেন্ডর', vendor]].concat(lines.map(l => [l.name, q(l.qty, l.unit) + (l.total ? ' · ' + money(l.total) : '')])).concat([['অ্যাডভান্স', money(advance)]])), commit: () => ({ no: D.vendorOrder(d).no }) };
+      return { title: 'Pre-order to vendor', rows: rows([['Vendor', vendor]].concat(lines.map(l => [l.name, q(l.qty, l.unit) + (l.total ? ' · ' + money(l.total) : '')])).concat([['Advance', money(advance)]])), commit: () => ({ no: D.vendorOrder(d).no }) };
     }
   };
 
@@ -333,11 +333,11 @@
     if (l.length > 1) fail('More than one bill matches. Ask which one: ' + l.slice(-8).map(i => i.no + ' ' + i.customerName + ' ' + i.date + ' ' + money(i.total)).join('; '));
     return l[0];
   }
-  const billRows = i => [['বিল নম্বর', i.no], ['কাস্টমার', i.customerName], ['তারিখ', i.date], ['জিনিস', i.lines.map(l => l.name + ' ' + q(l.qty, l.unit)).join(', ')], ['মোট', money(i.total)], ['অবস্থা', i.void ? 'আগেই বাতিল' : '']];
+  const billRows = i => [['Bill number', i.no], ['Customer', i.customerName], ['Date', i.date], ['Item', i.lines.map(l => l.name + ' ' + q(l.qty, l.unit)).join(', ')], ['Total', money(i.total)], ['Status', i.void ? 'Already cancelled' : '']];
   Object.assign(DRAFT, {
     draft_low_limit(a) {
       const D = DB(), it = findItem(a.item), n = Math.max(+a.limit || 0, 0);
-      return { title: 'প্রায়-শেষের সীমা', rows: rows([['প্রোডাক্ট', it.name], ['এখন স্টক', q(it.stock, it.rawId ? 'pcs' : it.unit)], ['আগের সীমা', it.low ? q(it.low, it.rawId ? 'pcs' : it.unit) : 'নেই'], ['নতুন সীমা', n ? q(n, it.rawId ? 'pcs' : it.unit) : 'সীমা তুলে দেওয়া হবে']]), commit: () => { D.setLow(it.id, n); return { name: it.name, limit: n }; } };
+      return { title: 'Low-stock limit', rows: rows([['Product', it.name], ['Stock now', q(it.stock, it.rawId ? 'pcs' : it.unit)], ['Old limit', it.low ? q(it.low, it.rawId ? 'pcs' : it.unit) : 'None'], ['New limit', n ? q(n, it.rawId ? 'pcs' : it.unit) : 'Limit will be removed']]), commit: () => { D.setLow(it.id, n); return { name: it.name, limit: n }; } };
     },
     draft_discount_bill(a) {
       const D = DB(), inv = pickBill(a);
@@ -346,25 +346,25 @@
       if (!(amt > 0)) fail('Ask the discount: an amount or a percent');
       const disc = D.r2(Math.min(amt, inv.subtotal)), total = D.r2(inv.subtotal - disc);
       if (total < inv.paid - 0.005 && inv.customerId) fail('This bill is already paid ' + money(inv.paid) + ', more than the new total ' + money(total) + '. Cancel and make the bill again.');
-      return { title: 'বিলে ডিসকাউন্ট', rows: rows(billRows(inv).concat([['আগের ডিসকাউন্ট', inv.discount ? money(inv.discount) : ''], ['এখন ডিসকাউন্ট হবে', money(disc)], ['নতুন মোট', money(total)]])),
+      return { title: 'Discount on bill', rows: rows(billRows(inv).concat([['Old discount', inv.discount ? money(inv.discount) : ''], ['New discount', money(disc)], ['New total', money(total)]])),
         commit: () => { D.discountInvoice(inv.id, disc); return { bill: inv.no, new_total: total }; } };
     },
     draft_cancel_bill(a) {
       const D = DB(), inv = pickBill(a);
       if (inv.void) fail('This bill is already cancelled');
-      return { title: 'বিল বাতিল', rows: billRows(inv).concat([['কী হবে', 'বিল তালিকায় "বাতিল" লেখা থাকবে, স্টক ফিরবে' + (inv.paid > 0 ? ', ' + money(inv.paid) + ' ফেরত ধরা হবে' : '')]]), commit: () => { D.voidInvoice(inv.id); return { bill: inv.no }; } };
+      return { title: 'Cancel bill', rows: billRows(inv).concat([['What will happen', 'The bill list will show "cancelled", stock comes back' + (inv.paid > 0 ? ', ' + money(inv.paid) + ' will be counted as refunded' : '')]]), commit: () => { D.voidInvoice(inv.id); return { bill: inv.no }; } };
     },
     draft_delete_bill(a) {
       const D = DB(), inv = pickBill(a);
-      return { title: 'বিল মুছে ফেলা', rows: billRows(inv).concat([['কী হবে', 'বিলটা পুরোপুরি মুছে যাবে, আর ফেরানো যাবে না। ' + (inv.void ? '' : 'স্টক ফিরবে, কাস্টমারের হিসাব ঠিক হবে।')]]), commit: () => { D.deleteInvoice(inv.id); return { bill: inv.no }; } };
+      return { title: 'Delete bill', rows: billRows(inv).concat([['What will happen', 'The bill will be deleted completely and cannot be brought back. ' + (inv.void ? '' : 'Stock comes back and the customer balance is corrected.')]]), commit: () => { D.deleteInvoice(inv.id); return { bill: inv.no }; } };
     },
     draft_delete_item(a) {
       const D = DB(), it = findItem(a.item), kids = it.kind === 'raw' ? live(D.state.items).filter(x => x.rawId === it.id) : [];
-      return { title: 'স্টক থেকে জিনিস মুছে ফেলা', rows: rows([['জিনিস', it.name], ['এখন স্টক', q(it.stock, it.unit)], ['সাথে যাবে', kids.map(x => x.name).join(', ')], ['কী হবে', 'স্টক লিস্ট থেকে সরে যাবে। পুরনো বিলের হিসাব ঠিক থাকবে।']]), commit: () => { D.removeItem(it.id); return { name: it.name }; } };
+      return { title: 'Delete item from stock', rows: rows([['Item', it.name], ['Stock now', q(it.stock, it.unit)], ['Goes along', kids.map(x => x.name).join(', ')], ['What will happen', 'It is removed from the stock list. Old bills stay correct.']]), commit: () => { D.removeItem(it.id); return { name: it.name }; } };
     },
     draft_delete_person(a) {
       const D = DB(), kind = kindList(a.kind), x = match(live(D.state[kind]), a.name, kind === 'customers' ? 'customer' : 'vendor');
-      return { title: kind === 'customers' ? 'কাস্টমার মুছে ফেলা' : 'ভেন্ডর মুছে ফেলা', rows: rows([['নাম', x.name], ['মোবাইল', x.phone], ['হিসাব', money(x.balance)], ['কী হবে', 'তালিকা থেকে সরে যাবে']]), commit: () => { D.removePerson(kind, x.id); return { name: x.name }; } };
+      return { title: kind === 'customers' ? 'Delete customer' : 'Delete vendor', rows: rows([['Name', x.name], ['Mobile', x.phone], ['Balance', money(x.balance)], ['What will happen', 'It is removed from the list']]), commit: () => { D.removePerson(kind, x.id); return { name: x.name }; } };
     },
     draft_delete_expense(a) {
       const D = DB(), st = D.state;
@@ -378,7 +378,7 @@
       const hn = x => (st.heads.find(h => h.id === x.headId) || {}).name;
       if (l.length > 1) fail('More than one entry matches. Ask which one: ' + l.slice(-8).map(x => x.date + ' ' + hn(x) + ' ' + x.work + ' ' + money(x.amount)).join('; '));
       const x = l[0];
-      return { title: 'খরচের এন্ট্রি মুছে ফেলা', rows: rows([['খাত', hn(x)], ['কাজ', x.work], ['কাকে', x.who], ['টাকা', money(x.amount)], ['তারিখ', x.date], ['কী হবে', 'এন্ট্রি মুছে যাবে, আর ফেরানো যাবে না']]), commit: () => { D.deleteSpend(x.id); return { amount: x.amount }; } };
+      return { title: 'Delete expense entry', rows: rows([['Head', hn(x)], ['Work', x.work], ['To whom', x.who], ['Amount', money(x.amount)], ['Date', x.date], ['What will happen', 'The entry is deleted and cannot be brought back']]), commit: () => { D.deleteSpend(x.id); return { amount: x.amount }; } };
     },
     draft_delete_purchase(a) {
       const D = DB(), st = D.state;
@@ -390,24 +390,24 @@
       if (!l.length) fail('No such purchase');
       if (l.length > 1) fail('More than one purchase matches. Ask the number: ' + l.slice(-8).map(p => p.no + ' ' + p.date + ' ' + money(p.total)).join('; '));
       const p = l[0];
-      return { title: 'মাল কেনার এন্ট্রি মুছে ফেলা', rows: rows([['নম্বর', p.no], ['তারিখ', p.date], ['কার থেকে', p.vendorName], ['জিনিস', p.lines.map(x => x.name + ' ' + q(x.qty, x.unit || 'pcs')).join(', ')], ['মোট', money(p.total)], ['কী হবে', 'এই কেনার মাল স্টক থেকে বাদ যাবে, আর ফেরানো যাবে না']]), commit: () => { D.deletePurchase(p.id); return { no: p.no }; } };
+      return { title: 'Delete purchase entry', rows: rows([['Number', p.no], ['Date', p.date], ['From', p.vendorName], ['Item', p.lines.map(x => x.name + ' ' + q(x.qty, x.unit || 'pcs')).join(', ')], ['Total', money(p.total)], ['What will happen', 'The goods of this purchase are removed from stock and cannot be brought back']]), commit: () => { D.deletePurchase(p.id); return { no: p.no }; } };
     },
     draft_undo_packing(a) {
       const D = DB(), raw = match(D.rawItems(), a.raw, 'raw material');
       const b = D.state.batches.filter(x => x.rawId === raw.id).sort((x, y) => y.ts - x.ts)[0];
       if (!b) fail('No packing found for ' + raw.name);
-      return { title: 'শেষ প্যাকিং ফেরানো', rows: rows([['কাঁচামাল', raw.name], ['তারিখ', b.date], ['যে প্যাকেট হয়েছিল', b.entries.map(e => e.count + ' টা ' + e.name).join(', ')], ['কী হবে', 'ওই প্যাকেটগুলো স্টক থেকে যাবে, কাঁচামাল আর খালি প্যাকেট ফিরবে']]), commit: () => { D.undoBatch(b.id); return { raw: raw.name }; } };
+      return { title: 'Undo last packing', rows: rows([['Raw material', raw.name], ['Date', b.date], ['Packets made', b.entries.map(e => e.count + ' pcs ' + e.name).join(', ')], ['What will happen', 'Those packets leave stock, the raw material and empty pouches come back']]), commit: () => { D.undoBatch(b.id); return { raw: raw.name }; } };
     },
     draft_teach(a) {
       const D = DB(), t = D.clean(a.note);
-      return { title: 'সহকারীকে নতুন শেখানো', rows: [['লাইন', t], ['কী হবে', 'এখন থেকে সব কথায় আমি এটা মানবো']], commit: () => ({ saved: D.addNote(t) }) };
+      return { title: 'Teach the assistant something new', rows: [['Line', t], ['What will happen', 'From now I will follow this in everything']], commit: () => ({ saved: D.addNote(t) }) };
     },
     draft_forget_teaching(a) {
       const D = DB(), l = (D.state.settings.asstNotes || []), k = D.nk(a.text || '');
       const hit = l.map((t, i) => ({ t, i })).filter(x => k && D.nk(x.t).includes(k));
       if (!hit.length) fail('No taught line has these words. Taught lines: ' + (l.join(' | ') || 'none'));
       if (hit.length > 1) fail('More than one line matches. Ask which: ' + hit.map(x => x.t).join(' | '));
-      return { title: 'শেখানো লাইন ভুলে যাওয়া', rows: [['লাইন', hit[0].t]], commit: () => { D.removeNote(hit[0].i); return { removed: hit[0].t }; } };
+      return { title: 'Forget a taught line', rows: [['Line', hit[0].t]], commit: () => { D.removeNote(hit[0].i); return { removed: hit[0].t }; } };
     }
   });
 
@@ -426,11 +426,11 @@
     if (s > D.today()) fail('That day has not come yet. Ask again');
     return s;
   }
-  const whenText = date => { const t = new Date(); const tm = t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }); return date && date !== DB().today() ? new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + tm : 'আজ, ' + tm + ' (এখনকার)'; };
+  const whenText = date => { const t = new Date(); const tm = t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }); return date && date !== DB().today() ? new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + tm : 'Today, ' + tm + ' (now)'; };
   function prepare(name, args) {
     const date = whenOf(args);
     const d = DRAFT[name](args || {});
-    if (d.rows && !/^draft_(cancel|delete|undo|discount)/.test(name)) d.rows.push(['তারিখ ও সময়', whenText(date)]);
+    if (d.rows && !/^draft_(cancel|delete|undo|discount)/.test(name)) d.rows.push(['Date and time', whenText(date)]);
     DB().dryRun(d.commit);
     if (/^draft_(cancel_bill|delete_|undo_packing)/.test(name)) d.danger = true; // needs the PIN on screen
     return d;

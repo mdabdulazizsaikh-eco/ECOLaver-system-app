@@ -100,7 +100,7 @@
   /* asks the app-lock PIN (sets one first if none yet) */
   async function pinOk(why) {
     if (!window.Lock) return true;
-    return window.Lock.ask('PIN দাও', why || '');
+    return window.Lock.ask('Enter PIN', why || '');
   }
   function confirmSheet0(o) {
     return new Promise(res => {
@@ -151,7 +151,7 @@
   function updPopup() {
     const u = S.upd; if (!u || $('#updpop')) return;
     const el = document.createElement('div'); el.id = 'updpop';
-    el.innerHTML = '<div class="su-card"><h2>নতুন আপডেট</h2><h3>নতুন সংস্করণ এসেছে (build ' + u.build + ')</h3><p>এখন তোমার ফোনে build ' + BUILD + '। আপডেট করলে তোমার ডেটা থাকে।</p><button class="btn primary block" data-act="updNow">এখনই আপডেট করো</button><button class="btn ghost block" style="margin-top:8px" data-act="updLater">পরে</button></div>';
+    el.innerHTML = '<div class="su-card"><h2>New update</h2><h3>A new version is here (build ' + u.build + ')</h3><p>Your phone has build ' + BUILD + '. Your data stays safe when you update.</p><button class="btn primary block" data-act="updNow">Update now</button><button class="btn ghost block" style="margin-top:8px" data-act="updLater">Later</button></div>';
     document.body.appendChild(el);
   }
   async function installUpdate() {
@@ -271,7 +271,7 @@
   function go(n, p, replace) {
     if (S.cust && !CM_OK.includes(n)) return;
     if (PSCR.includes(n) && !S.pOK) {
-      window.PLock.ask('Partners PIN', 'Partners & Profit খুলতে আলাদা PIN দাও').then(ok => { if (ok) { S.pOK = true; go(n, p, replace); } });
+      window.PLock.ask('Partners PIN', 'Enter the separate PIN to open Partners & Profit').then(ok => { if (ok) { S.pOK = true; go(n, p, replace); } });
       return;
     }
     if (!replace) S.stack.push(cur);
@@ -360,7 +360,7 @@
       (it.kind === 'pack' ? '' : '<div class="field"><label>Selling price per ' + it.unit + ' (₹)</label><input id="f-price" type="number" inputmode="decimal" placeholder="0" value="' + (it.price || '') + '"><div class="hint">' + (it.kind === 'raw' ? 'Only fill this if you also sell the raw material.' : 'This price is filled automatically on every bill.') + '</div></div>') +
       (it.kind === 'raw' ? '<div class="field"><label>Family member discount % for this product group</label><input id="f-mp" type="number" inputmode="decimal" placeholder="Default ' + D.state.settings.memberPct + '" value="' + (it.memberPct == null ? '' : it.memberPct) + '"><div class="hint">Applies to ' + esc(it.name) + ' and everything packed from it. Leave empty to use the shop default.</div></div>' : '') +
       '<div class="field"><label>Low stock alert at (' + it.unit + ')</label><input id="f-low" type="number" inputmode="decimal" placeholder="0" value="' + (it.low || '') + '"></div>' +
-      ((it.kind === 'raw' || it.kind === 'pack' || it.manual) ? catSel('f', catOf(it)) : (catLine(it) ? '<div class="note">ক্যাটাগরি: <b>' + esc(catLine(it)) + '</b> (কাঁচামাল থেকে আসে)</div>' : '')) +
+      ((it.kind === 'raw' || it.kind === 'pack' || it.manual) ? catSel('f', catOf(it)) : (catLine(it) ? '<div class="note">Category: <b>' + esc(catLine(it)) + '</b> (comes from the raw material)</div>' : '')) +
       '<button class="btn primary block" data-act="itemSave" data-id="' + id + '">Save</button>');
   }
   function personForm(kind, id, opts) {
@@ -490,9 +490,9 @@
   }
   function voiceCard(b) {
     const amount = u => [u.size ? qf(u.size.v) + ' ' + u.size.unit : '', u.count ? '× ' + qf(u.count) : ''].filter(Boolean).join(' ');
-    return '<div class="card"><button class="btn gold block" data-act="guideStart">🗣 বিল করো (কথায় কথায়)</button><button class="btn block" style="margin-top:10px" data-act="voiceBill">🎤 Speak the bill (one sentence)</button>' +
-      '<div class="seg" style="margin-top:10px">' + [['bn-IN', 'বাংলা'], ['hi-IN', 'হিন্দি'], ['en-IN', 'English']].map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="voiceLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
-      (b.heard ? '<p class="mut" style="font-size:13px;margin-top:10px">Heard: ' + esc(b.heard) + '</p>' : '<p class="mut" style="font-size:13px;margin-top:10px">Say: নাম রহিম, নম্বর 98..., খেজুর 500 গ্রাম, মধু 250 গ্রাম</p>') +
+    return '<div class="card"><button class="btn gold block" data-act="guideStart">🗣 Make a bill by voice</button><button class="btn block" style="margin-top:10px" data-act="voiceBill">🎤 Speak the bill (one sentence)</button>' +
+      '<div class="seg" style="margin-top:10px">' + [['bn-IN', 'Bengali'], ['hi-IN', 'Hindi'], ['en-IN', 'English']].map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="voiceLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
+      (b.heard ? '<p class="mut" style="font-size:13px;margin-top:10px">Heard: ' + esc(b.heard) + '</p>' : '<p class="mut" style="font-size:13px;margin-top:10px">Say: name Rahim, number 98..., dates 500 g, honey 250 g</p>') +
       (b.vnotes || []).map(n => '<div class="note" style="margin:8px 0 0">' + esc(n) + '</div>').join('') +
       (b.unknown || []).map((u, i) => '<div class="note red" style="margin:8px 0 0">Not added: <b>' + esc(u.phrase) + '</b> ' + esc(amount(u)) + (u.why ? '<br>' + esc(u.why) : '') + '<br><button class="btn sm ghost" style="margin-top:6px" data-act="voicePick" data-i="' + i + '">Choose item</button></div>').join('') + '</div>';
   }
@@ -547,7 +547,7 @@
     if (!cash) { try { svg = qrSvg(upiUrl(due)); } catch (e) { svg = ''; } if (!svg) return toast('UPI is not available. Please choose cash', 1); }
     L.paying = true;
     openSheet('<h2>' + (cash ? '💵 Cash: ' : '📲 UPI: ') + money(due) + '</h2>' + (cash ? '<p class="mut" style="margin-bottom:10px">Please pay the cash at the counter.</p>' : svg + '<p class="mut" style="text-align:center;margin:10px 0">Scan and pay</p>') +
-      '<div class="note green" style="margin:10px 0">পেমেন্ট পেয়ে গেলে কাউন্টারের স্টাফ PIN দিন</div>' +
+      '<div class="note green" style="margin:10px 0">Counter staff: enter your PIN once payment is received</div>' +
       '<button class="btn primary block" data-act="cmStaff">🔐 Staff PIN (counter only)</button><button class="btn ghost block" style="margin-top:8px" data-act="cmBack">⬅ Back to bill</button>');
   }
   async function cmSave() {
@@ -662,49 +662,49 @@
     let done = 0, fails = 0;
     for (const line of lines) {
       while (fails < 4) {
-        say('তৈরি হচ্ছে ' + bnum(done) + ' / ' + bnum(lines.length) + (fails ? ' (ভয়েস সার্ভিস ব্যস্ত, একটু অপেক্ষা)' : ''));
+        say('Preparing ' + bnum(done) + ' / ' + bnum(lines.length) + (fails ? ' (voice service busy, please wait)' : ''));
         try { const had = await savedSound(line); await gemGet(line); done++; fails = 0; if (!had) await sleep(4000); break; }
         catch (e) { fails++; if (fails < 4) await sleep(65000); }
       }
       if (fails >= 4) break;
     }
     preparing = false;
-    say(done === lines.length ? '✔ সব ' + bnum(done) + 'টা কথা তৈরি' : bnum(done) + ' / ' + bnum(lines.length) + ' তৈরি। বাকিটা পরে আবার চাপো (Voice service-র আজকের সীমা শেষ হতে পারে)।');
+    say(done === lines.length ? '✔ All ' + bnum(done) + ' phrases ready' : bnum(done) + ' / ' + bnum(lines.length) + ' ready. Tap again later for the rest (the voice service daily limit may be over).');
   }
   /* ----- picking a voice (all voices) ----- */
   const VP = { list: [], group: 'all', q: '', loading: false, target: 'main' };
   const vpCur = () => VP.target === 'cm' ? (D.state.settings.cmVoice || gvoice()) : gvoice();
   function vpRows() {
     const l = window.Voices.filter(VP.list, VP.group, VP.q);
-    return '<p class="mut" style="font-size:13px">' + (VP.loading ? '⏳ লাইব্রেরি থেকে আনছি…' : l.length + ' টা ভয়েস' + (l.length > 80 ? ' (প্রথম ৮০টা দেখাচ্ছি, খুঁজে নাও)' : '')) + '</p>' +
+    return '<p class="mut" style="font-size:13px">' + (VP.loading ? '⏳ Loading from the library…' : l.length + ' voices' + (l.length > 80 ? ' (showing the first 80, use search)' : '')) + '</p>' +
       l.slice(0, 80).map(v => '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(v.name) + (v.name === vpCur() ? ' ✔' : '') + '</div><div class="s">' + esc(v.info) + '</div></div>' +
-        '<button class="btn" data-act="vpHear" data-id="' + esc(v.id) + '">▶ শোনো</button><button class="btn primary" data-act="vpPick" data-id="' + esc(v.id) + '">নাও</button></div>').join('');
+        '<button class="btn" data-act="vpHear" data-id="' + esc(v.id) + '">▶ Listen</button><button class="btn primary" data-act="vpPick" data-id="' + esc(v.id) + '">Choose</button></div>').join('');
   }
   function vpDraw() { const e = $('#vp-list'); if (e) e.innerHTML = vpRows(); document.querySelectorAll('[data-act="vpGroup"]').forEach(b => b.classList.toggle('on', b.dataset.v === VP.group)); }
   async function vpOpen(which) {
     VP.target = which === 'cm' ? 'cm' : 'main';
     const key = (($('#g-key') || {}).value || D.state.settings.geminiKey || '').trim();
-    if (!key) return toast('আগে Voice key বসাও', 1);
+    if (!key) return toast('Set the Voice key first', 1);
     D.saveSettings({ geminiKey: key });
     VP.list = window.Voices.BASIC.slice(); VP.group = 'all'; VP.q = ''; VP.loading = true;
-    openSheet('<h2>মেয়েদের ভয়েস</h2><div class="seg">' + window.Voices.GROUPS.map(g => '<button data-act="vpGroup" data-v="' + g[0] + '">' + g[1] + '</button>').join('') + '</div>' +
-      '<div class="search"><input id="vp-q" placeholder="নাম দিয়ে খোঁজো, যেমন Tavi"></div><div id="vp-list"></div>');
+    openSheet('<h2>Female voices</h2><div class="seg">' + window.Voices.GROUPS.map(g => '<button data-act="vpGroup" data-v="' + g[0] + '">' + g[1] + '</button>').join('') + '</div>' +
+      '<div class="search"><input id="vp-q" placeholder="Search by name, e.g. Tavi"></div><div id="vp-list"></div>');
     $('#vp-q').addEventListener('input', e => { VP.q = e.target.value; vpDraw(); });
     vpDraw();
     try { VP.list = (await window.Voices.library(key)).concat(window.Voices.BASIC).sort((a, b) => a.name.localeCompare(b.name)); }
-    catch (e) { toast('লাইব্রেরি আনা গেল না (' + e.message + '), বেসিক ১৪টা দেখাচ্ছি', 1); }
+    catch (e) { toast('Could not load the library (' + e.message + '), showing the 14 basic ones', 1); }
     VP.loading = false;
     vpDraw();
   }
   async function vpHear(id) {
     stopSpeak();
     if (VP.audio) VP.audio.pause();
-    toast('ভয়েস আনছি…');
+    toast('Loading voices…');
     try {
       const blob = await gemFetch('আসসালামু আলাইকুম! কেমন আছেন? বলুন, আজ আপনার জন্য কী করতে পারি?', id, D.state.settings.geminiKey.trim());
       VP.audio = new Audio(URL.createObjectURL(blob));
       await VP.audio.play();
-    } catch (e) { toast('শোনানো গেল না: ' + e.message, 1); }
+    } catch (e) { toast('Could not play: ' + e.message, 1); }
   }
   function vpPick(id) {
     const v = VP.list.find(x => x.id === id);
@@ -716,7 +716,7 @@
     if (window.Live.on) liveStop();
     if (VP.audio) VP.audio.pause();
     closeSheet(); draw(true);
-    toast(v.name + ' বেছে নেওয়া হলো ✔');
+    toast(v.name + ' selected ✔');
   }
 
   function stopSpeak() {
@@ -754,7 +754,7 @@
     if (!d) {
       d = document.createElement('div'); d.id = 'gstat';
       d.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));z-index:70;background:#00552c;color:#fff;border-radius:14px;padding:10px 14px;display:flex;justify-content:space-between;gap:10px;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.3);font-weight:600';
-      d.innerHTML = '<span></span><button data-act="guideStop" style="background:#fff;color:#00552c;border:0;border-radius:10px;padding:8px 12px;font-weight:700">⏹ থামাও</button>';
+      d.innerHTML = '<span></span><button data-act="guideStop" style="background:#fff;color:#00552c;border:0;border-radius:10px;padding:8px 12px;font-weight:700">⏹ Stop</button>';
       document.body.appendChild(d);
     }
     d.firstChild.textContent = msg;
@@ -766,14 +766,14 @@
     await speak(prompt);
     if (tok !== G.token) return null;
     for (let i = 0; i < 4; i++) {
-      gui('🎤 বলুন…');
+      gui('🎤 Speak…');
       let t = '';
       try { t = await listenOnce(voiceLang()); } catch (e) { toast(e.message || 'Could not hear you', 1); return null; }
       if (tok !== G.token) return null;
       t = (t || '').trim();
       if (STOPW.test(t) && t.length < 14) return null;
       if (t) return t;
-      if (i === 1) { gui('🔊 শুনতে পাইনি'); await speak('শুনতে পাইনি, আবার বলুন।'); if (tok !== G.token) return null; }
+      if (i === 1) { gui('🔊 Did not hear'); await speak('শুনতে পাইনি, আবার বলুন।'); if (tok !== G.token) return null; }
       else await sleep(200);
     }
     return '';
@@ -808,7 +808,7 @@
         while (!over) {
           if (tok !== G.token || !$('.sheet-wrap')) return end(false);
           let t = '';
-          try { gui('🎤 টাকা পেলে বলুন "পেয়েছি"'); t = await listenOnce(voiceLang()); } catch (e) { await sleep(1500); continue; }
+          try { gui('🎤 Say "received" when you get the money'); t = await listenOnce(voiceLang()); } catch (e) { await sleep(1500); continue; }
           if (over) return;
           if (tok !== G.token) return end(false);
           t = (t || '').trim();
@@ -831,7 +831,7 @@
       if (t === null) return fin();
       if (!/বিল|bill/i.test(t)) {
         t = await ask(tok, 'বিল করতে বলুন, বিল করো।');
-        if (t === null || !/বিল|bill/i.test(t)) { if (t !== null) toast('বিল শুরু হয়নি', 1); return fin(); }
+        if (t === null || !/বিল|bill/i.test(t)) { if (t !== null) toast('Bill was not started', 1); return fin(); }
       }
       S.bill = newBill({}); draw(true);
       /* 2. name */
@@ -866,7 +866,7 @@
       for (let round = 0; round < 25; round++) {
         t = await ask(tok, iprompt);
         if (t === null) return fin();
-        if (!t && ++quiet >= 2) { toast('কিছু শোনা যায়নি। স্ক্রিন থেকে বিল সেভ করতে পারো', 1); return fin(); }
+        if (!t && ++quiet >= 2) { toast('Heard nothing. You can save the bill from the screen', 1); return fin(); }
         if (t) quiet = 0;
         const done = /(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/.test(t);
         const body = t.replace(/(শেষ|আর নেই|আর কিছু নেই|আর লাগবে না|ব্যস|হয়ে গেছে|হয়ে গেল)/g, ' ');
@@ -904,8 +904,8 @@
       let paid = true;
       if (due > 0.005) {
         if (method === 'Cash') {
-          openSheet('<h2>💵 ক্যাশ নিন: ' + money(due) + '</h2><button class="btn primary block" data-act="guidePaid">টাকা পেয়েছি ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="guideStop">বাতিল</button>');
-          gui('🔊 ক্যাশ কালেক্ট করুন');
+          openSheet('<h2>💵 Collect cash: ' + money(due) + '</h2><button class="btn primary block" data-act="guidePaid">Money received ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="guideStop">Cancel</button>');
+          gui('🔊 Collect cash');
           await speak('ক্যাশ কালেক্ট করুন।');
           if (tok !== G.token) { closeSheet(); return fin(); }
           paid = await waitPaid(tok, /(হয়েছে|হয়ে গেছে|কালেক্ট|পেয়েছি|নিয়েছি|হ্যাঁ|হাঁ|ঠিক আছে|ওকে|ok|পেমেন্ট|এসেছে|এসে গেছে|দিয়েছে)/i);
@@ -913,14 +913,14 @@
           let svg = '';
           try { svg = qrSvg(upiUrl(due)); } catch (e) { svg = ''; }
           if (!svg) { await speak('কিউআর বানাতে পারিনি। ইউপিআই আইডি ঠিক আছে কিনা সেটিংসে দেখুন।'); return fin(); }
-          openSheet('<h2>📲 ইউপিআই: ' + money(due) + '</h2>' + svg + '<p class="mut" style="text-align:center;margin:10px 0">' + esc(D.state.settings.upi) + '</p><button class="btn primary block" data-act="guidePaid">পেমেন্ট এসেছে ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="guideStop">বাতিল</button>');
-          gui('🔊 পেমেন্ট করুন');
+          openSheet('<h2>📲 UPI: ' + money(due) + '</h2>' + svg + '<p class="mut" style="text-align:center;margin:10px 0">' + esc(D.state.settings.upi) + '</p><button class="btn primary block" data-act="guidePaid">Payment received ✔</button><button class="btn ghost block" style="margin-top:8px" data-act="guideStop">Cancel</button>');
+          gui('🔊 Please pay');
           await speak('অনুগ্রহ করে পেমেন্ট করুন।');
           if (tok !== G.token) { closeSheet(); return fin(); }
           paid = await waitPaid(tok, /(হয়েছে|হয়ে গেছে|এসেছে|এসে গেছে|পেয়েছি|পেমেন্ট|দিয়েছে|ঠিক আছে|হ্যাঁ|ওকে|ok)/i);
         }
         closeSheet();
-        if (!paid) { toast('বিল সেভ হয়নি, বাতিল হয়েছে', 1); return fin(); }
+        if (!paid) { toast('Bill not saved, cancelled', 1); return fin(); }
       }
       /* 6. save the bill (this also says thank you) */
       gui('');
@@ -1026,8 +1026,8 @@
   function livePaySheet() {
     const b = S.bill, due = calcBill(b).paid;
     const cash = b.method === 'Cash';
-    openSheet('<h2>' + (cash ? '💵 ক্যাশ নিন: ' : '📲 ইউপিআই: ') + money(due) + '</h2>' + (cash ? '' : qrSvg(upiUrl(due)) + '<p class="mut" style="text-align:center;margin:10px 0">' + esc(D.state.settings.upi) + '</p>') +
-      '<button class="btn primary block" data-act="livePaid">' + (cash ? 'টাকা পেয়েছি ✔' : 'পেমেন্ট এসেছে ✔') + '</button><button class="btn ghost block" style="margin-top:8px" data-act="liveBack">ফিরে যাও</button>');
+    openSheet('<h2>' + (cash ? '💵 Collect cash: ' : '📲 UPI: ') + money(due) + '</h2>' + (cash ? '' : qrSvg(upiUrl(due)) + '<p class="mut" style="text-align:center;margin:10px 0">' + esc(D.state.settings.upi) + '</p>') +
+      '<button class="btn primary block" data-act="livePaid">' + (cash ? 'Money received ✔' : 'Payment received ✔') + '</button><button class="btn ghost block" style="margin-top:8px" data-act="liveBack">Go back</button>');
   }
   async function liveSave() {
     const b = S.bill;
@@ -1047,7 +1047,7 @@
   function draftSheet() {
     const d = L.draft.d;
     openSheet('<h2>' + esc(d.title) + '</h2>' + d.rows.map(r => '<div class="kv"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('') +
-      '<button class="btn ' + (d.danger ? 'danger' : 'primary') + ' block" style="margin-top:14px" data-act="asstYes">' + (d.danger ? 'হ্যাঁ, মুছে ফেলো (PIN লাগবে)' : 'হ্যাঁ, সেভ করো ✔') + '</button><button class="btn ghost block" style="margin-top:8px" data-act="asstNo">না, বাতিল</button>');
+      '<button class="btn ' + (d.danger ? 'danger' : 'primary') + ' block" style="margin-top:14px" data-act="asstYes">' + (d.danger ? 'Yes, delete (PIN needed)' : 'Yes, save ✔') + '</button><button class="btn ghost block" style="margin-top:8px" data-act="asstNo">No, cancel</button>');
   }
   function dropDraft() { if (L.draft) { chDraftEnd('cancelled'); L.draft = null; closeSheet(); } }
   async function saveDraft() {
@@ -1065,7 +1065,7 @@
       const r = d.commit();
       if (kind === 'draft_purchase') S.buy = null; else if (kind === 'draft_packing') S.pack = null;
       draw(true);
-      toast('সেভ হয়েছে ✔');
+      toast('Saved ✔');
       return Object.assign({ ok: true, saved: d.title }, r);
     } catch (e) { toast(e.message, 1); return { ok: false, error: e.message }; }
   }
@@ -1283,7 +1283,7 @@
     gui('🎤 ' + (L.ai ? L.ai.slice(-70) : L.you.slice(-70)));
   }
   /* switch off by itself after 4 quiet minutes, so the mic and internet are not used for nothing */
-  function liveTouch() { clearTimeout(L.idle); L.idle = setTimeout(() => { liveStop(); toast('মাইক বন্ধ করলাম (অনেকক্ষণ চুপ ছিল)'); }, ((+D.state.settings.idleMin === 0 ? 0 : (+D.state.settings.idleMin || 4)) * 60000) || 0x7fffffff); }
+  function liveTouch() { clearTimeout(L.idle); L.idle = setTimeout(() => { liveStop(); toast('Mic turned off (silent for a long time)'); }, ((+D.state.settings.idleMin === 0 ? 0 : (+D.state.settings.idleMin || 4)) * 60000) || 0x7fffffff); }
   function micFace(on) { ['#amic', '#chmic'].forEach(s => { const m = $(s); if (m) { m.classList.toggle('on', on); m.textContent = on ? '⏹' : '🎙'; } }); const lv = $('#chlive'); if (lv) lv.classList.toggle('on', on); }
   /* keep the screen on while the assistant mic is on (so the phone does not sleep and cut the mic) */
   async function wakeOn() { try { if (D.state.settings.keepAwake !== false && navigator.wakeLock && !L.wake) { L.wake = await navigator.wakeLock.request('screen'); L.wake.addEventListener('release', () => { L.wake = null; }); } } catch (e) { L.wake = null; } }
@@ -1293,12 +1293,12 @@
   function liveStart() {
     stopSpeak(); stopListen();
     L.you = L.ai = ''; L.phone = ''; L.paying = false; L.turnEnded = true; L.draft = null; L.privUntil = 0; L.heard = '';
-    gui('⏳ সহকারীর সাথে যুক্ত হচ্ছে…');
+    gui('⏳ Connecting to the assistant…');
     micFace(true); wakeOn();
     liveTouch();
     window.Live.start({
       key: D.state.settings.geminiKey.trim(), voice: S.cust ? (D.state.settings.cmVoice || gvoice()) : gvoice(), btMode: !!D.state.settings.btMode, echoOff: !!D.state.settings.echoOff, interrupt: !!D.state.settings.allowInt, onEvent: t => { L.log.push(new Date().toLocaleTimeString('en-IN') + '  ' + t); if (L.log.length > 40) L.log.shift(); }, volume: +D.state.settings.asstVol || 1, speed: +D.state.settings.asstSpd || 1, micId: D.state.settings.micId || '', spkId: D.state.settings.spkId || '', system: () => S.cust ? custSystem() : liveSystem(), tools: S.cust ? LTOOLS.filter(t => CM_TOOLS.includes(t.name)) : LTOOLS.concat(window.Asst.TOOLS),
-      onReady: (again, model) => { gui('🎤 মাইক চালু, বলো · ' + gvoice()); if (!again) window.Live.say(S.cust ? 'ছোট করে স্বাগত জানাও আর জিজ্ঞেস করো কী কিনতে চান। (প্রথমে শুধু পণ্য; নাম ও মোবাইল নম্বর পণ্যের পরে।)' : 'শুধু "বলুন" বলে অপেক্ষা করো।'); },
+      onReady: (again, model) => { gui('🎤 Mic on, speak · ' + gvoice()); if (!again) window.Live.say(S.cust ? 'ছোট করে স্বাগত জানাও আর জিজ্ঞেস করো কী কিনতে চান। (প্রথমে শুধু পণ্য; নাম ও মোবাইল নম্বর পণ্যের পরে।)' : 'শুধু "বলুন" বলে অপেক্ষা করো।'); },
       onTool: liveTool, onText: liveText, onTurnEnd: () => { L.turnEnded = true; chLiveEnd(); },
       onInterrupt: () => { if (L.draft) L.draft.readOut = true; },
       onFail: why => { clearTimeout(L.idle); gui(''); micFace(false); toast(why, 1); }
@@ -1328,7 +1328,7 @@
   };
   const chLabel = (n, a) => { try { return (TOOL_LABEL[n] ? TOOL_LABEL[n](a || {}) : String(n).replace(/^draft_/, 'খসড়া: ').replace(/_/g, ' ')); } catch (e) { return n; } };
   function chClean(t) {
-    if (/Abdul Aziz|আব্দুল আজিজ|আব্দুল আজীজ/i.test(t)) return 'এই প্রশ্নের উত্তর শুধু ভয়েসে বলা হয়, স্ক্রিনে লেখা হয় না।';
+    if (/Abdul Aziz|আব্দুল আজিজ|আব্দুল আজীজ/i.test(t)) return 'This question is answered by voice only, it is not written on the screen.';
     return String(t).replace(/gemini|google/ig, 'AI');
   }
   function chAdd(m) { if (m.r === 'a') m.t = chClean(m.t); m.id = ++CH.uid; m.ts = Date.now(); CH.msgs.push(m); if (CH.msgs.length > 200) CH.msgs.shift(); chSave(); chRender(); return m; }
@@ -1337,20 +1337,20 @@
   function chMsgHtml(m) {
     if (m.r === 'u') return '<div class="cm u">' + (m.v ? '<small>🎤 </small>' : '') + chText(m.t) + '<i>' + chTime(m.ts) + '</i></div>';
     if (m.r === 'a') return '<div class="cm a">' + chText(m.t) + '<i>' + chTime(m.ts) + '</i></div>';
-    if (m.r === 't') return '<div class="ct' + (m.bad ? ' bad' : '') + '">' + (m.bad ? '⚠ ' : '✔ ') + esc(m.t) + (m.x ? ' <small>' + esc(m.x) + '</small>' : '') + (m.retry && (CH.lastWav || CH.lastText) ? ' <button class="btn ghost chretry" data-act="chRetry">↻ আবার পাঠাও</button>' : '') + '</div>';
+    if (m.r === 't') return '<div class="ct' + (m.bad ? ' bad' : '') + '">' + (m.bad ? '⚠ ' : '✔ ') + esc(m.t) + (m.x ? ' <small>' + esc(m.x) + '</small>' : '') + (m.retry && (CH.lastWav || CH.lastText) ? ' <button class="btn ghost chretry" data-act="chRetry">↻ Send again</button>' : '') + '</div>';
     if (m.r === 'n') return '<div class="ct">' + esc(m.t) + '</div>';
     if (m.r === 'd') {
       const open = m.st === 'open' && L.draft && L.draft.chId === m.id;
       return '<div class="cd"><b>' + esc(m.title) + '</b>' + (m.rows || []).map(r => '<div class="kv"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>').join('') +
-        (open ? '<div class="cdb"><button class="btn ' + (m.danger ? 'danger' : 'primary') + '" data-act="asstYes">' + (m.danger ? 'হ্যাঁ (PIN লাগবে)' : '✔ সেভ করো') + '</button><button class="btn ghost" data-act="asstNo">✖ বাতিল</button></div>'
-          : '<div class="cds">' + (m.st === 'saved' ? '✔ সেভ হয়েছে' : '✖ সেভ হয়নি') + '</div>') + '</div>';
+        (open ? '<div class="cdb"><button class="btn ' + (m.danger ? 'danger' : 'primary') + '" data-act="asstYes">' + (m.danger ? 'Yes (PIN needed)' : '✔ Save') + '</button><button class="btn ghost" data-act="asstNo">✖ Cancel</button></div>'
+          : '<div class="cds">' + (m.st === 'saved' ? '✔ Saved' : '✖ Not saved') + '</div>') + '</div>';
     }
     return '';
   }
   function chRender() {
     const l = $('#chlist'); if (!l || !CH.open) return;
     const near = l.scrollHeight - l.scrollTop - l.clientHeight < 80;
-    l.innerHTML = (CH.msgs.length ? '' : '<div class="ct" style="margin:auto">কিছু লিখে বা মাইক চেপে ধরে বলো। যেমন: "২ কেজি মধু বিল করো"</div>') + CH.msgs.map(chMsgHtml).join('') +
+    l.innerHTML = (CH.msgs.length ? '' : '<div class="ct" style="margin:auto">Type something, or hold the mic and speak. For example: "make a bill for 2 kg honey"</div>') + CH.msgs.map(chMsgHtml).join('') +
       (CH.lu ? '<div class="cm u live"><small>🎤 </small>' + chText(CH.lu) + '</div>' : '') + (CH.la ? '<div class="cm a live">' + chText(CH.la) + '</div>' : '') +
       (CH.busy ? '<div class="cm a live"><span class="dots"><i></i><i></i><i></i></span></div>' : '');
     if (near || CH.busy) l.scrollTop = l.scrollHeight;
@@ -1360,16 +1360,16 @@
     document.documentElement.style.setProperty('--chh', Math.round(window.innerHeight * CH.frac) + 'px');
   }
   function chOptHtml() {
-    const L = [['bn-IN', 'বাংলা'], ['hi-IN', 'হিন্দি'], ['en-IN', 'English']], T = [['phone', 'ফোন'], ['ai', 'AI']];
+    const L = [['bn-IN', 'Bengali'], ['hi-IN', 'Hindi'], ['en-IN', 'English']], T = [['phone', 'Phone'], ['ai', 'AI']];
     return '<div class="seg">' + L.map(a => '<button class="' + (voiceLang() === a[0] ? 'on' : '') + '" data-act="chatLang" data-v="' + a[0] + '">' + a[1] + '</button>').join('') + '</div>' +
-      '<div class="seg"><span>লেখা:</span>' + T.map(a => '<button class="' + (dictSrc() === a[0] ? 'on' : '') + '" data-act="chatSrc" data-v="' + a[0] + '">' + a[1] + ' দিয়ে</button>').join('') + '</div>';
+      '<div class="seg"><span>Typing:</span>' + T.map(a => '<button class="' + (dictSrc() === a[0] ? 'on' : '') + '" data-act="chatSrc" data-v="' + a[0] + '">' + a[1] + ' </button>').join('') + '</div>';
   }
   function chOptRefresh() { const e = $('#chopt'); if (e) e.innerHTML = chOptHtml(); }
   function chBuild() {
     if ($('#chat')) return;
     const c = document.createElement('div'); c.id = 'chat';
-    c.innerHTML = '<div id="chgrab"><span></span></div><div class="ch-head"><b>🤖 ECOLaver সহকারী</b><div><button data-act="chatLive" id="chlive">🎙 লাইভ</button><button data-act="chatBig" aria-label="size">⤢</button><button data-act="chatClear" aria-label="clear">🗑</button><button data-act="chatClose" aria-label="close">✕</button></div></div>' +
-      '<div id="chopt">' + chOptHtml() + '</div><div id="chlist"></div><div class="ch-bar"><div id="chrec" style="display:none"></div><input id="chin" type="text" autocomplete="off" placeholder="এখানে লেখো…" enterkeyhint="send"><button id="chsend" data-act="chatSend" aria-label="send">➤</button><button id="chmic" aria-label="hold to record">🎙</button></div>';
+    c.innerHTML = '<div id="chgrab"><span></span></div><div class="ch-head"><b>🤖 ECOLaver assistant</b><div><button data-act="chatLive" id="chlive">🎙 Live</button><button data-act="chatBig" aria-label="size">⤢</button><button data-act="chatClear" aria-label="clear">🗑</button><button data-act="chatClose" aria-label="close">✕</button></div></div>' +
+      '<div id="chopt">' + chOptHtml() + '</div><div id="chlist"></div><div class="ch-bar"><div id="chrec" style="display:none"></div><input id="chin" type="text" autocomplete="off" placeholder="Type here…" enterkeyhint="send"><button id="chsend" data-act="chatSend" aria-label="send">➤</button><button id="chmic" aria-label="hold to record">🎙</button></div>';
     document.body.appendChild(c);
     $('#chin').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ACT.chatSend(); } });
     const g = $('#chgrab');
@@ -1409,20 +1409,20 @@
     o = o || {};
     const per = o.per || 20000, total = o.total || 45000, t0 = Date.now(), gen = CH.gen;
     const key = (D.state.settings.geminiKey || '').trim();
-    if (!key) throw new Error('আগে Settings-এ Voice key বসাও');
+    if (!key) throw new Error('Set the Voice key in Settings first');
     let saved = ''; try { saved = localStorage.getItem('ecolaver_chm') || ''; } catch (e) { }
     const notes = []; let tried = new Set();
-    const gone = () => { if (gen !== CH.gen) { const e = new Error('বন্ধ করা হয়েছে'); e.cancelled = true; throw e; } };
+    const gone = () => { if (gen !== CH.gen) { const e = new Error('Stopped'); e.cancelled = true; throw e; } };
     const one = async (m) => {
       const left = total - (Date.now() - t0);
-      if (left < 3000) return { fail: 'সময় শেষ' };
+      if (left < 3000) return { fail: 'Timed out' };
       const ac = new AbortController(); CH.acs.add(ac);
       const to = setTimeout(() => ac.abort(), Math.min(per, left));
       try {
         const r = await fetch(gemUrl(m), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ac.signal });
         if (!r.ok) { let msg = ''; try { msg = ((await r.json()).error || {}).message || ''; } catch (x) { } return { fail: r.status, msg }; }
         return { j: await r.json() };
-      } catch (e) { return { fail: e.name === 'AbortError' ? 'সময় শেষ' : 'নেট', msg: '' }; } finally { clearTimeout(to); CH.acs.delete(ac); }
+      } catch (e) { return { fail: e.name === 'AbortError' ? 'Timed out' : 'net', msg: '' }; } finally { clearTimeout(to); CH.acs.delete(ac); }
     };
     const run = async list => {
       for (const m of list) {
@@ -1432,7 +1432,7 @@
         gone();
         if (r.j) { if (!/lite/.test(m)) { try { localStorage.setItem('ecolaver_chm', m); } catch (x) { } } CH.gemBad = 0; return r.j; }
         notes.push(m.replace('gemini-', '').replace('-flash', '') + ':' + r.fail);
-        if (r.fail === 401 || r.fail === 403) throw new Error('Key ঠিক নেই বা অনুমতি নেই (' + r.fail + ')' + (r.msg ? ' ' + String(r.msg).replace(/gemini|google/ig, 'AI').slice(0, 80) : ''));
+        if (r.fail === 401 || r.fail === 403) throw new Error('The key is wrong or not allowed (' + r.fail + ')' + (r.msg ? ' ' + String(r.msg).replace(/gemini|google/ig, 'AI').slice(0, 80) : ''));
         if (total - (Date.now() - t0) < 3000) break;
       }
       return null;
@@ -1442,7 +1442,7 @@
     if (!j && total - (Date.now() - t0) > 4000) j = await run(await chModels(key, true));
     if (!j && notes.length && notes.every(n => /:404$/.test(n))) j = await run(await chModels(key));
     if (!j && total - (Date.now() - t0) > 6000) { await new Promise(r => setTimeout(r, 1200)); gone(); tried = new Set(); j = await run([saved].concat(MODEL_TRY).slice(0, 2)); }
-    if (!j) { const er = new Error('AI এখন ব্যস্ত। টেক্সট পাঠাও।'); er.detail = notes.join(', '); throw er; }
+    if (!j) { const er = new Error('AI is busy right now. Send text instead.'); er.detail = notes.join(', '); throw er; }
     return j;
   }
   function chCancel() { CH.gen++; CH.acs.forEach(a => { try { a.abort(); } catch (e) { } }); CH.acs.clear(); CH.busy = false; chRender(); }
@@ -1453,8 +1453,8 @@
     CH.msgs.slice(-30).forEach(m => {
       if (m.r === 'u') add('user', m.t);
       else if (m.r === 'a') add('model', m.t);
-      else if (m.r === 'd' && m.st === 'saved') add('user', '(স্ক্রিনের বোতামে সেভ হয়েছে: ' + m.title + ')');
-      else if (m.r === 'd' && m.st === 'cancelled') add('user', '(বাতিল করা হয়েছে: ' + m.title + ')');
+      else if (m.r === 'd' && m.st === 'saved') add('user', '(saved with the screen button: ' + m.title + ')');
+      else if (m.r === 'd' && m.st === 'cancelled') add('user', '(cancelled: ' + m.title + ')');
     });
     while (out.length && out[0].role !== 'user') out.shift();
     return out;
@@ -1462,9 +1462,9 @@
   async function chAsk(text, again) {
     text = String(text || '').trim();
     if (!text) return;
-    if (CH.busy) return toast('একটু অপেক্ষা করো, কাজ চলছে');
+    if (CH.busy) return toast('Please wait, work in progress');
     const my = CH.gen; CH.lastText = text; CH.lastWav = '';
-    if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
+    if (!gemOn()) { toast('Set the Voice key in Settings and tick "Use assistant voice"', 1); return; }
     privHeard(text);
     if (L.draft && L.draft.readOut) L.draft.heard += ' ' + text;
     if (!again) chAdd({ r: 'u', t: text, v: CH.nextVoice ? 1 : 0 }); CH.nextVoice = false;
@@ -1476,7 +1476,7 @@
         const j = await chGem({ systemInstruction: { parts: [{ text: liveSystem() + CHAT_NOTE }] }, contents, tools: [{ functionDeclarations: decl }], generationConfig: { temperature: 0.3 } }, { per: 20000, total: 45000 });
         if (my !== CH.gen) return;
         const c = (j.candidates || [])[0];
-        if (!c || !c.content) throw new Error('উত্তর আসেনি, আবার বলো');
+        if (!c || !c.content) throw new Error('No reply, please speak again');
         const parts = c.content.parts || [], calls = parts.filter(p => p.functionCall), txt = gtext(j);
         if (txt) { chAdd({ r: 'a', t: txt }); CH.busy = true; chRender(); }
         if (!calls.length) break;
@@ -1490,7 +1490,7 @@
         contents.push({ role: 'user', parts: resp });
       }
       if (L.draft) L.draft.readOut = true;
-    } catch (e) { if (my !== CH.gen) return; chAdd({ r: 't', t: e.message || 'কাজ হয়নি', bad: 1, retry: 1, x: e.detail || '' }); }
+    } catch (e) { if (my !== CH.gen) return; chAdd({ r: 't', t: e.message || 'Did not work', bad: 1, retry: 1, x: e.detail || '' }); }
     if (my === CH.gen) { CH.busy = false; chRender(); }
   }
   /* what the assistant is doing, shown in the chat for every tool (typed, voice note or live voice) */
@@ -1500,7 +1500,7 @@
     const out = await liveToolInner(name, a);
     if (CH.open && name !== 'stop_listening') {
       const bad = out && out.ok === false;
-      chAdd({ r: 't', t: chLabel(name, a), bad: bad ? 1 : 0, x: bad ? (/locked for security/i.test(out.error || '') ? 'নিরাপত্তার জন্য বন্ধ' : String(out.error || '').slice(0, 90)) : '' });
+      chAdd({ r: 't', t: chLabel(name, a), bad: bad ? 1 : 0, x: bad ? (/locked for security/i.test(out.error || '') ? 'Blocked for safety' : String(out.error || '').slice(0, 90)) : '' });
       if (CH.busy) chRender();
     }
     return out;
@@ -1554,7 +1554,7 @@
     if (S.cust) return ACT.asstMic();
     if (!CH.open) chOpen();
     if (window.Live.on) return liveStop();
-    if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); chClose(); return go('setSec', { kind: 'gem' }); }
+    if (!gemOn()) { toast('Set the Voice key in Settings and tick "Use assistant voice"', 1); chClose(); return go('setSec', { kind: 'gem' }); }
     liveStart();
   }
   function bindMic(btn) {
@@ -1591,12 +1591,12 @@
   function chRecTick() {
     const r = chRecBox(); if (!r || !CH.rec) return;
     const s = Math.floor((Date.now() - CH.rec.t0) / 1000), del = r.classList.contains('del');
-    r.innerHTML = '<b>● ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + '</b><span>' + (del ? '🗑 ছাড়লে মুছে যাবে' : '◀ বাঁ দিকে সোয়াইপ করে মুছো') + '</span>';
+    r.innerHTML = '<b>● ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + '</b><span>' + (del ? '🗑 Release to delete' : '◀ Swipe left to delete') + '</span>';
   }
   async function chRecStart() {
     if (S.cust || CH.rec) return;
-    if (CH.busy) { chCancel(); toast('আগের কাজ থামিয়ে নতুন ভয়েস নিচ্ছি'); }
-    if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
+    if (CH.busy) { chCancel(); toast('Stopping the earlier task and taking the new voice'); }
+    if (!gemOn()) { toast('Set the Voice key in Settings and tick "Use assistant voice"', 1); return; }
     document.body.classList.add('recording');
     if (window.Live.on) liveStop();
     try { stopSpeak(); } catch (e) { }
@@ -1614,7 +1614,7 @@
       Object.assign(rec, { stream, ctx, src, proc, rate: ctx.sampleRate, ready: true });
       rec.t0 = Date.now();
       if (rec.stop) chRecFinish(rec);
-    } catch (e) { chRecClean(rec); toast('মাইক চালু হয়নি। অনুমতি দাও', 1); CH.rec = null; chRecUi(false); }
+    } catch (e) { chRecClean(rec); toast('Mic did not start. Please allow permission', 1); CH.rec = null; chRecUi(false); }
   }
   function chRecUi(on) {
     document.body.classList.remove('recording');
@@ -1646,9 +1646,9 @@
   }
   async function chRecFinish(rec) {
     CH.rec = null; chRecClean(rec); chRecUi(false);
-    if (rec.cancel) { toast('ভয়েস মুছে ফেললাম'); return; }
+    if (rec.cancel) { toast('Voice deleted'); return; }
     const w = wavOf(rec.chunks, rec.rate);
-    if (w.sec < 0.7) { toast('খুব ছোট হয়েছে, মুছে ফেললাম'); return; }
+    if (w.sec < 0.7) { toast('Too short, deleted'); return; }
     CH.lastWav = w.b64; CH.lastText = '';
     chVoiceSend(w.b64);
   }
@@ -1664,12 +1664,12 @@
     } catch (e) {
       if (my !== CH.gen) return;
       CH.busy = false;
-      chAdd({ r: 't', t: e.message || 'ভয়েস বোঝা যায়নি', bad: 1, retry: 1, x: e.detail || '' });
+      chAdd({ r: 't', t: e.message || 'Could not understand the voice', bad: 1, retry: 1, x: e.detail || '' });
       return;
     }
     if (my !== CH.gen) return;
     CH.busy = false; CH.lastWav = '';
-    if (!text || /^EMPTY\.?$/i.test(text)) { chAdd({ r: 't', t: 'কিছু শুনতে পাইনি, আবার বলো', bad: 1 }); return; }
+    if (!text || /^EMPTY\.?$/i.test(text)) { chAdd({ r: 't', t: 'Heard nothing, please speak again', bad: 1 }); return; }
     CH.nextVoice = true;
     chAsk(text);
   }
@@ -1678,12 +1678,12 @@
   function chDictShow() {
     const d = CH.dict, r = chRecBox(); if (!d || !r) return;
     const del = r.classList.contains('del');
-    r.innerHTML = '<b>🎤</b><span class="lt">' + (del ? '🗑 ছাড়লে মুছে যাবে' : (d.text ? esc(d.text) : 'শুনছি… বলো · ◀ সোয়াইপ করে মুছো')) + '</span>';
+    r.innerHTML = '<b>🎤</b><span class="lt">' + (del ? '🗑 Release to delete' : (d.text ? esc(d.text) : 'Listening… speak · ◀ swipe to delete')) + '</span>';
   }
   async function chDictStart() {
     if (S.cust || CH.dict || CH.rec) return;
-    if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return; }
-    if (CH.busy) { chCancel(); toast('আগের কাজ থামিয়ে নতুন ভয়েস নিচ্ছি'); }
+    if (!gemOn()) { toast('Set the Voice key in Settings and tick "Use assistant voice"', 1); return; }
+    if (CH.busy) { chCancel(); toast('Stopping the earlier task and taking the new voice'); }
     if (window.Live.on) liveStop();
     try { stopSpeak(); } catch (e) { }
     const d = CH.dict = { text: '', stop: false, cancel: false, native: false, stopFn: null };
@@ -1704,7 +1704,7 @@
           rc.lang = voiceLang(); rc.interimResults = true; rc.continuous = true;
           let out = '';
           rc.onresult = e => { out = Array.from(e.results).map(x => x[0].transcript).join(' '); d.text = out; chDictShow(); };
-          rc.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') rej(new Error('ভয়েস শুনতে পারিনি (' + e.error + ')')); };
+          rc.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') rej(new Error('Could not hear the voice (' + e.error + ')')); };
           rc.onend = () => res(out);
           d.stopFn = c => { try { c ? rc.abort() : rc.stop(); } catch (x) { } };
           rc.start(); if (d.stop) d.stopFn(d.cancel);
@@ -1715,14 +1715,14 @@
       CH.dict = null; chRecUi(false);
       /* an older app build has no live voice typing: use the recording way instead */
       if (/not implemented|unimplemented/i.test(String((e && e.message) || ''))) { if (!d.stop) chRecStart(); return; }
-      if (!d.cancel) chAdd({ r: 't', t: (e && e.message) || 'ভয়েস চালু হয়নি', bad: 1 });
+      if (!d.cancel) chAdd({ r: 't', t: (e && e.message) || 'Voice did not start', bad: 1 });
       return;
     }
     if (h) try { h.remove(); } catch (x) { }
     CH.dict = null; chRecUi(false);
-    if (d.cancel) { toast('ভয়েস মুছে ফেললাম'); return; }
+    if (d.cancel) { toast('Voice deleted'); return; }
     const text = String(d.text || '').trim();
-    if (!text) { toast('কিছু শুনতে পাইনি, আবার বলো'); return; }
+    if (!text) { toast('Heard nothing, please speak again'); return; }
     if (!CH.open) chOpen();
     CH.nextVoice = true;
     chAsk(text);
@@ -1781,7 +1781,7 @@
     const tile = (n, icon, label, cls, sub) => '<button class="tile ' + (cls || '') + '" data-act="goto" data-n="' + n + '">' + ic(icon) + '<span>' + label + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</button>';
     return top(s.name, s.tagline, { home: true }) + '<div class="page stagger">' +
       '<div class="hero"><small>Today\'s sales</small><div class="big" data-count="' + t.todaySales + '">' + money(t.todaySales) + '</div><div class="sub"><span>' + pl(t.todayBills, 'bill') + '</span><span>Profit ' + money(t.todayProfit) + '</span></div></div>' +
-      '<button class="btn gold block" style="margin-bottom:12px" data-act="guideStart">🗣 বিল করো (কথায় কথায়)</button><button class="btn block" style="margin-bottom:12px" data-act="cmOn">🛒 Customer mode</button><div class="tiles">' + tile('bill', 'receipt', 'New Bill', 'gold') + tile('pack', 'pack', 'Pack Products') + tile('stock', 'box', 'Stock') +
+      '<button class="btn gold block" style="margin-bottom:12px" data-act="guideStart">🗣 Make a bill by voice</button><button class="btn block" style="margin-bottom:12px" data-act="cmOn">🛒 Customer mode</button><div class="tiles">' + tile('bill', 'receipt', 'New Bill', 'gold') + tile('pack', 'pack', 'Pack Products') + tile('stock', 'box', 'Stock') +
       tile('orders', 'clip', 'Orders', '', t.pendingOrders ? t.pendingOrders + ' waiting' : '') + tile('invoices', 'receipt', 'All Bills') + tile('cards', 'users', 'Family Cards', 'gold') + tile('reports', 'chart', 'Reports') + '</div>' +
       (start ? '<div class="card"><h3>How to start</h3>' +
         [['1', 'Buy Stock', 'Stock page > Buy stock. Raw material first, then packaging', 'buyMenu'], ['2', 'Pack Products', 'Turn raw material into packets', 'pack'], ['3', 'New Bill', 'Sell and print the bill', 'bill']]
@@ -1799,7 +1799,7 @@
   function custBill() {
     const b = S.bill, c = calcBill(b);
     return top('Make your bill', 'Add items, then pay') + '<div class="page">' +
-      (gemOn() ? '<div class="card"><button class="btn gold block" style="padding:24px 0;font-size:19px" data-act="guideStart">🗣 বিল করো (Start voice bill)</button></div>' : '') +
+      (gemOn() ? '<div class="card"><button class="btn gold block" style="padding:24px 0;font-size:19px" data-act="guideStart">🗣 Start voice bill</button></div>' : '') +
       '<div class="card"><h3>Your details</h3><div class="field"><label>Name</label><input placeholder="Your name" value="' + esc(b.walkName) + '" data-in="f" data-d="bill" data-f="walkName"></div>' +
       '<div class="field" style="margin-bottom:0"><label>Mobile number</label><input type="tel" inputmode="tel" value="' + esc(b.walkPhone) + '" data-in="f" data-d="bill" data-f="walkPhone"></div></div>' +
       '<div class="card"><h3>Items</h3><div id="lines">' + sellLines('bill') + '</div><button class="btn block" data-act="addLine" data-d="bill">' + ic('plus') + 'Add item</button></div>' +
@@ -1830,7 +1830,7 @@
       (b.unmatched && b.unmatched.length ? '<div class="note red">Not packed yet, so not added: ' + b.unmatched.map(esc).join(', ') + '. Pack it first, then tap Add item.</div>' : '') + (ord ? '<div class="note green">Pre-order <b>' + esc(ord.no) + '</b>: advance ' + money(ord.advance) + ' already received.</div>' : '') + '<div class="card"><h3>Customer</h3>' + (c.cust ?
         '<div class="row" style="cursor:default"><div class="ico">' + esc(c.cust.name.slice(0, 1).toUpperCase()) + '</div><div class="main"><div class="t">' + esc(c.cust.name) + '</div><div class="s ' + balLabel('customers', c.cust.balance).c + '">' + balLabel('customers', c.cust.balance).t + '</div></div>' + (ord ? '' : '<button class="btn sm ghost" data-act="billCust">Change</button>') + '</div>' :
         '<div class="field"><label>Name (optional)</label><input placeholder="Walk-in customer" value="' + esc(b.walkName) + '" data-in="f" data-d="bill" data-f="walkName"></div><div class="field"><label>Mobile number (optional, saves the customer)</label><input type="tel" inputmode="tel" value="' + esc(b.walkPhone) + '" data-in="f" data-d="bill" data-f="walkPhone"></div><button class="btn ghost block" data-act="billCust">' + ic('user') + 'Choose saved customer (for due / advance)</button>') + '</div>' +
-      '<div class="card"><h3>Items</h3><div id="lines">' + sellLines('bill') + '</div><div class="btns"><button class="btn block" data-act="addLine" data-d="bill">' + ic('plus') + 'Add item</button><button class="btn primary block" data-act="bcScan">' + ic('tag') + 'বারকোড স্ক্যান</button></div></div>' +
+      '<div class="card"><h3>Items</h3><div id="lines">' + sellLines('bill') + '</div><div class="btns"><button class="btn block" data-act="addLine" data-d="bill">' + ic('plus') + 'Add item</button><button class="btn primary block" data-act="bcScan">' + ic('tag') + 'Scan barcode</button></div></div>' +
       '<div class="card"><div class="field"><label>' + (c.mem ? 'Extra discount on top of member discount (₹)' : 'Discount (₹)') + '</label><input type="number" inputmode="decimal" value="' + esc(b.discount) + '" placeholder="0" data-in="f" data-d="bill" data-f="discount"></div>' +
       (c.cust ? '<div class="field"><label>Paid now (₹)</label><input id="paidIn" type="number" inputmode="decimal" value="' + (b.paid === null ? c.auto : esc(b.paid)) + '" data-in="f" data-d="bill" data-f="paid"></div><div class="btns" style="margin:-4px 0 12px"><button class="btn sm ghost" data-act="paidFull">Full amount</button><button class="btn sm ghost" data-act="paidNone">Nothing (keep as due)</button></div>' : '<div class="note green">Walk-in bills are paid in full. Choose a saved customer to keep a due.</div>') +
       '<div class="field" style="margin-bottom:0"><label>Payment method</label>' + methodSeg('bill', b.method) + '</div></div>' +
@@ -1848,7 +1848,7 @@
       '<div class="btns" style="margin-top:14px"><button class="btn gold" data-act="invShare" data-id="' + inv.id + '">' + ic('share') + 'WhatsApp</button><button class="btn" data-act="invPrint" data-id="' + inv.id + '">' + ic('print') + 'Print / PDF</button></div><button class="btn ghost block" style="margin-top:10px" data-act="invDownload" data-id="' + inv.id + '">' + ic('clip') + 'Download</button>' +
       (!S.cust && cust && !inv.void && cust.balance > 0.005 ? '<button class="btn primary block" style="margin-top:10px" data-act="payOpen" data-kind="customers" data-id="' + cust.id + '">' + ic('wallet') + 'Receive payment</button>' : '') +
       '<div class="btns" style="margin-top:10px"><button class="btn ghost" data-act="newBill">' + ic('plus') + 'New bill</button>' + (inv.void || S.cust ? '' : '<button class="btn danger" data-act="invVoid" data-id="' + inv.id + '">Cancel bill</button>') + '</div>' +
-      (S.cust ? '' : '<button class="btn ghost block" style="margin-top:10px" data-act="whenEdit" data-k="invoices" data-id="' + inv.id + '">🕒 তারিখ ও সময় বদলাও</button>') +
+      (S.cust ? '' : '<button class="btn ghost block" style="margin-top:10px" data-act="whenEdit" data-k="invoices" data-id="' + inv.id + '">🕒 Change date and time</button>') +
       (S.cust ? '' : '<button class="btn danger block" style="margin-top:10px" data-act="invDel" data-id="' + inv.id + '">Delete this bill completely</button>') + '</div>';
   };
 
@@ -2364,7 +2364,7 @@
     if (!invs.length) { toast('Add an investor first', 1); return; }
     const cur = d ? d.investorId : (investorId || invs[0].id);
     openSheet('<h2>' + (d ? 'Change investment' : 'Add money') + '</h2>' + sel('dp-inv', 'Investor', invs.map(i => [i.id, i.name]), cur) + fld('dp-amt', 'Amount (₹)', d ? d.amount : '', 'number', '0') + fld('dp-date', 'Date', d ? d.date : D.today(), 'date') + sel('dp-m', 'How was it paid?', METHODS.map(m => [m, m]), d ? d.method : 'Cash') + fld('dp-note', 'Note (optional)', d ? d.note : '', 'text') +
-      '<button class="btn primary block" data-act="depSave" data-id="' + (depId || '') + '">Save</button>' + (d ? '<button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="deposits" data-id="' + depId + '">🕒 তারিখ ও সময় বদলাও</button>' : '') + (d ? '<button class="btn danger block" style="margin-top:8px" data-act="depDel" data-id="' + depId + '">Delete this entry</button>' : ''));
+      '<button class="btn primary block" data-act="depSave" data-id="' + (depId || '') + '">Save</button>' + (d ? '<button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="deposits" data-id="' + depId + '">🕒 Change date and time</button>' : '') + (d ? '<button class="btn danger block" style="margin-top:8px" data-act="depDel" data-id="' + depId + '">Delete this entry</button>' : ''));
   }
   function spendSheet(headId, id) {
     const s = id ? D.find('spends', id) : null, hs = D.state.heads, t = D.fundSummary();
@@ -2377,7 +2377,7 @@
       '<div class="hint" style="margin:-6px 0 10px">Money in hand now: ' + money(t.balance) + '. "Own pocket" is counted as expense but does not reduce the fund.</div>' +
       fld('sp-agr', 'Agreed total for this work (₹, optional)', s && s.agreed ? s.agreed : '', 'number', 'Fix price with this person') +
       fld('sp-note', 'Note (optional)', s ? s.note : '', 'text') +
-      '<button class="btn primary block" data-act="spSave" data-id="' + (id || '') + '">Save</button>' + (s ? '<button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="spends" data-id="' + id + '">🕒 তারিখ ও সময় বদলাও</button>' : '') + (s ? '<button class="btn danger block" style="margin-top:8px" data-act="spDel" data-id="' + id + '">Delete this entry</button>' : ''));
+      '<button class="btn primary block" data-act="spSave" data-id="' + (id || '') + '">Save</button>' + (s ? '<button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="spends" data-id="' + id + '">🕒 Change date and time</button>' : '') + (s ? '<button class="btn danger block" style="margin-top:8px" data-act="spDel" data-id="' + id + '">Delete this entry</button>' : ''));
   }
   function headSheet(id) {
     const h = id ? D.find('heads', id) : null;
@@ -2446,7 +2446,7 @@
     const nOwe = D.state.customers.filter(c => c.balance > 0.005).length, nPay = D.state.vendors.filter(v => v.balance > 0.005).length;
     return top('Reports', 'Tap any number to see the details') + '<div class="page stagger">' + periodSeg(f) +
       dayHtml(f) +
-      '<h3 style="margin:18px 4px 8px">আরও হিসাব</h3><div class="grid2">' + rtile('', 'Sales', money(r.sales), 'sales', pl(r.bills, 'bill')) + rtile('green', 'Cash in', money(r.cashIn), 'cashin', 'Money received') + rtile('red', 'Cash out', money(r.cashOut), 'cashout', 'Money paid') + rtile('gold', 'Stock bought', money(r.purchases), 'bought', 'Purchase value') + '</div>' +
+      '<h3 style="margin:18px 4px 8px">More accounts</h3><div class="grid2">' + rtile('', 'Sales', money(r.sales), 'sales', pl(r.bills, 'bill')) + rtile('green', 'Cash in', money(r.cashIn), 'cashin', 'Money received') + rtile('red', 'Cash out', money(r.cashOut), 'cashout', 'Money paid') + rtile('gold', 'Stock bought', money(r.purchases), 'bought', 'Purchase value') + '</div>' +
       '<div class="card"><h3>Money position now <small>not affected by the date above</small></h3>' +
       rrow('owe', 'Customers owe you', nOwe + (nOwe === 1 ? ' customer' : ' customers') + ' · money to receive', money(t.customerDue), 'neg') +
       rrow('payable', 'You owe vendors', nPay + (nPay === 1 ? ' vendor' : ' vendors') + ' · money to pay', money(t.vendorDue), 'neg') +
@@ -2541,30 +2541,30 @@
       '<button class="btn primary block" data-act="setSave">Save</button></div>' +
       (NATIVE ? '@@upd@@<div class="card"><h3>App update <small>build ' + BUILD + '</small></h3>' + (S.upd ? '<div class="note green">A new version is available (build ' + S.upd.build + ').</div><button class="btn primary block" data-act="updNow">Update now</button>' : '<p class="mut" style="margin-bottom:12px;font-size:14px">Your app is up to date.</p><button class="btn block" data-act="updCheck">Check for update</button>') + '</div>' : '') +
       '@@thank@@<div class="card"><h3>Thank you voice</h3><div class="field"><label><input type="checkbox" id="v-on"' + (voiceOn('thanksOn') ? ' checked' : '') + ' style="width:auto;height:auto"> Speak after saving a bill</label></div><div class="field"><label>Words ({name} = customer name)</label><input id="v-msg" value="' + esc(s.thanksMsg || THANKS) + '"></div><div class="btns"><button class="btn primary" data-act="voiceSave">Save</button><button class="btn" data-act="voiceTest">Test voice</button></div></div>' +
-      '@@gem@@<div class="card"><h3>Assistant voice</h3><button class="btn gold block" style="margin-bottom:12px" data-act="vpOpen">👩 মেয়েদের সব ভয়েস দেখো</button><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use assistant voice</label></div><div class="field"><label>Voice key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + (GVOICES.includes(gvoice()) ? GVOICES : [gvoice()].concat(GVOICES)).map(v => '<option' + ((s.geminiVoice || 'Tavi') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">সব কথা আগে থেকে বানিয়ে রাখো</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
-      '@@priv@@<div class="card"><h3>কাস্টমার তথ্যের তালা (স্টাফের নাম)</h3><p class="mut" style="margin-bottom:10px">এখানে স্টাফ ও মালিকের নাম রাখো (প্রতি লাইনে একজন)। কেউ বললে \'আমি রহিম বলছি\' / \'I am Rahim\' তখনই সহকারী কাস্টমারের তথ্য দেবে (৩ মিনিট খোলা থাকবে), নাহলে নয়। একই নাম বাংলা ও ইংরেজি দুই ভাবে লিখতে চাইলে | দিয়ে লেখো, যেমন: রহিম|Rahim। নামগুলো এখানে দেখানো হয় না, ব্যাকআপেও যায় না।</p>' +
-      '<p class="mut">' + ((s.privLock || []).length ? '🔒 তালা চালু: ' + s.privLock.length + 'টি শব্দ' : 'তালা বন্ধ (কোনো শব্দ নেই)') + '</p>' +
-      '<div class="field"><label>স্টাফ/মালিকের নাম (প্রতি লাইনে একজন)</label><textarea id="pl-words" rows="3" style="width:100%" placeholder="নতুন করে লিখে সেভ করলে আগেরগুলো বদলে যাবে"></textarea></div>' +
-      '<button class="btn primary block" data-act="privSave">সেভ করো</button></div>' +
-      '@@teach@@<div class="card"><h3>সহকারীকে শেখাও</h3><p class="mut" style="margin-bottom:10px;font-size:14px">এখানে যে লাইন লিখবে, সহকারী প্রতিবার সেটা মেনে চলবে। যেমন: "খেজুর বললে সবসময় Ajwa Dates ধরবে"। মুখে "এটা মনে রাখো" বললেও লাইন যোগ হয়। চাবি, PIN বা পাসওয়ার্ড লিখো না।</p>' +
-      ((s.asstNotes || []).map((n, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(n) + '</div></div><div class="end"><button class="btn sm danger" data-act="noteDel" data-i="' + i + '">মুছো</button></div></div>').join('') || '<p class="mut" style="font-size:14px">এখনো কিছু শেখানো হয়নি।</p>') +
-      '<div class="field" style="margin-top:10px"><label>নতুন লাইন</label><textarea id="t-note" rows="3" maxlength="300" style="width:100%"></textarea></div><button class="btn primary block" data-act="noteAdd">শেখাও</button></div>' +
-      '<div class="card"><h3>PDF দিয়ে শেখাও</h3><p class="mut" style="margin-bottom:10px;font-size:14px">প্রোডাক্ট, কোম্পানি বা নিয়মের PDF দাও। সহকারী ওখান থেকে উত্তর দেবে। কাস্টমার মোডে যা শেখানো আছে (লাইন ও PDF) সহকারী সেটাও জানে। এখানে যা দেবে তা শুধু মালিকের সহকারী জানবে, কাস্টমার মোড জানবে না।</p>' +
-      ((s.asstDocs || []).map((d, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(d.name) + '</div><div class="s">' + d.text.length.toLocaleString('en-IN') + ' letters</div></div><div class="end"><button class="btn sm danger" data-act="asstDocDel" data-i="' + i + '">মুছো</button></div></div>').join('') || '<p class="mut" style="font-size:14px">কোনো PDF নেই।</p>') +
-      '<p class="mut" style="font-size:13px;margin:8px 0">ব্যবহার: ' + cmDocChars('asstDocs').toLocaleString('en-IN') + ' / ' + CM_DOC_MAX.toLocaleString('en-IN') + '</p>' +
-      '<input type="file" id="asstPdf" accept="application/pdf" style="display:none"><button class="btn gold block" data-act="asstDocAdd">📄 PDF যোগ করো</button><p class="mut" id="asst-prog" style="font-size:13px;margin-top:6px"></p></div>' +
+      '@@gem@@<div class="card"><h3>Assistant voice</h3><button class="btn gold block" style="margin-bottom:12px" data-act="vpOpen">👩 See all female voices</button><p class="mut" style="margin-bottom:12px;font-size:14px">Natural talking voice for the bill assistant. Needs internet. If it fails, the phone voice is used.</p><div class="field"><label><input type="checkbox" id="g-on"' + (s.geminiOn !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Use assistant voice</label></div><div class="field"><label>Voice key</label><input id="g-key" type="password" autocomplete="off" value="' + esc(s.geminiKey || '') + '"></div><div class="field"><label>Voice</label><select id="g-voice">' + (GVOICES.includes(gvoice()) ? GVOICES : [gvoice()].concat(GVOICES)).map(v => '<option' + ((s.geminiVoice || 'Tavi') === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div><div class="btns"><button class="btn primary" data-act="gvSave">Save</button><button class="btn" data-act="gvTest">Test voice</button></div><button class="btn gold block" style="margin-top:10px" data-act="gvPrepare">Prepare all phrases in advance</button><p class="mut" id="g-prog" style="font-size:13px;margin-top:6px"></p><p class="mut" style="font-size:13px;margin-top:8px">The key stays on this phone, but it is also inside backup files, so do not share a backup with anyone.</p></div>' +
+      '@@priv@@<div class="card"><h3>Customer details lock (staff names)</h3><p class="mut" style="margin-bottom:10px">Keep the staff and owner names here (one per line). When someone says \'আমি রহিম বলছি\' / \'I am Rahim\' the assistant gives customer details (open for 3 minutes), otherwise not. একই নাম বাংলা ও ইংরেজি দুই ভাবে লিখতে চাইলে | দিয়ে লেখো, যেমন: রহিম|Rahim। নামগুলো এখানে দেখানো হয় না, ব্যাকআপেও যায় না।</p>' +
+      '<p class="mut">' + ((s.privLock || []).length ? '🔒 Lock on: ' + s.privLock.length + ' words' : 'Lock off (no words)') + '</p>' +
+      '<div class="field"><label>Staff/owner names (one per line)</label><textarea id="pl-words" rows="3" style="width:100%" placeholder="Writing again and saving replaces the old ones"></textarea></div>' +
+      '<button class="btn primary block" data-act="privSave">Save</button></div>' +
+      '@@teach@@<div class="card"><h3>Teach the assistant</h3><p class="mut" style="margin-bottom:10px;font-size:14px">Any line you write here, the assistant will follow every time. For example: "when I say dates, always take Ajwa Dates"। If you say "remember this" by voice, a line is added too. Do not write keys, PINs or passwords.</p>' +
+      ((s.asstNotes || []).map((n, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(n) + '</div></div><div class="end"><button class="btn sm danger" data-act="noteDel" data-i="' + i + '">Delete</button></div></div>').join('') || '<p class="mut" style="font-size:14px">Nothing taught yet.</p>') +
+      '<div class="field" style="margin-top:10px"><label>New line</label><textarea id="t-note" rows="3" maxlength="300" style="width:100%"></textarea></div><button class="btn primary block" data-act="noteAdd">Teach</button></div>' +
+      '<div class="card"><h3>Teach with a PDF</h3><p class="mut" style="margin-bottom:10px;font-size:14px">Add a PDF of products, the company or rules. The assistant will answer from it. The assistant also knows what is taught in customer mode (lines and PDFs). What you add here is known only to the owner assistant, not customer mode.</p>' +
+      ((s.asstDocs || []).map((d, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(d.name) + '</div><div class="s">' + d.text.length.toLocaleString('en-IN') + ' letters</div></div><div class="end"><button class="btn sm danger" data-act="asstDocDel" data-i="' + i + '">Delete</button></div></div>').join('') || '<p class="mut" style="font-size:14px">No PDF.</p>') +
+      '<p class="mut" style="font-size:13px;margin:8px 0">Used: ' + cmDocChars('asstDocs').toLocaleString('en-IN') + ' / ' + CM_DOC_MAX.toLocaleString('en-IN') + '</p>' +
+      '<input type="file" id="asstPdf" accept="application/pdf" style="display:none"><button class="btn gold block" data-act="asstDocAdd">📄 Add PDF</button><p class="mut" id="asst-prog" style="font-size:13px;margin-top:6px"></p></div>' +
       '@@mic@@<div class="card"><h3>Mic and speaker <small>for computer or laptop</small></h3><p class="mut" style="margin-bottom:10px;font-size:14px">Choose which microphone and which speaker the assistant uses. A headset or a mic close to your mouth works best. Keep the speaker away from the mic. Use Chrome on the computer.</p>' +
       '<button class="btn block" data-act="devFind">Find mics and speakers (asks mic permission)</button>' +
       (S.devs ? '<p class="mut" style="font-size:13px;margin-top:8px">Found: ' + S.devs.mics.length + ' mic(s), ' + S.devs.spk.length + ' speaker(s).' + (S.devs.spk.filter(d => d.id !== 'default').length ? '' : ' The phone gives no speaker list, so the app cannot pick the speaker. Sound goes to whatever Bluetooth device the phone is using. To hear it on the Bluetooth speaker: choose the phone\'s own microphone above (not "Bluetooth headset") and disconnect other Bluetooth devices like the headset.') + (S.devs.mics.some(d => d.label) ? '' : ' Names show after you press the button above and allow the microphone.') + '</p>' : '') +
       '<div class="field" style="margin-top:10px"><label>Microphone</label><select id="d-mic">' + devOpts((S.devs || {}).mics, s.micId) + '</select></div><div class="field"><label>Speaker</label><select id="d-spk">' + devOpts((S.devs || {}).spk, s.spkId) + '</select></div><div class="two"><div class="field"><label>Voice volume</label><select id="d-vol">' + [[1, 'Normal'], [1.7, 'Loud'], [2.5, 'Very loud']].map(a => '<option value="' + a[0] + '"' + ((+s.asstVol || 1) === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></div><div class="field"><label>Voice speed</label><select id="d-spd">' + [[1, 'Normal'], [1.15, 'A bit faster'], [1.3, 'Faster']].map(a => '<option value="' + a[0] + '"' + ((+s.asstSpd || 1) === a[0] ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select></div></div>' +
       '<div class="field" style="margin-top:6px"><label><input type="checkbox" id="d-int"' + (s.allowInt ? ' checked' : '') + ' style="width:auto;height:auto"> Allow interrupting while it talks (only when the echo filter is off; may cause it to cut itself off)</label></div>' +
       '<div class="field" style="margin-top:6px"><label><input type="checkbox" id="d-bt"' + (s.btMode ? ' checked' : '') + ' style="width:auto;height:auto"> Bluetooth speaker mode (smoother sound)</label><div class="hint">Gives the Bluetooth speaker a little more buffer so the voice does not stutter. The echo filter stays ON.</div></div><div class="field"><label><input type="checkbox" id="d-echo"' + (s.echoOff ? ' checked' : '') + ' style="width:auto;height:auto"> Echo filter OFF</label><div class="hint">Leave this unticked. Tick it only if, with the Bluetooth speaker, the voice still comes out of the phone speaker. Then the assistant cannot be interrupted while it talks.</div></div><div class="field"><label><input type="checkbox" id="d-wake"' + (s.keepAwake !== false ? ' checked' : '') + ' style="width:auto;height:auto"> Keep the screen awake while the assistant listens</label><div class="hint">The assistant mic stops if the phone sleeps, so the screen stays on while it listens. Other apps on top of this app are not supported.</div></div><div class="field"><label>Stop the mic after silence</label><select id="d-idle">' + [[4, '4 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour'], [0, 'Never']].map(o => '<option value="' + o[0] + '"' + ((s.idleMin === undefined ? 4 : +s.idleMin) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select><div class="hint">A mic that stays on all day uses a lot of paid voice time.</div></div><button class="btn primary block" data-act="devSave">Save</button>' + (window.AudioContext && window.AudioContext.prototype.setSinkId ? '' : '<div class="note" style="margin-top:8px">This browser cannot choose the speaker. On a phone, pick the Bluetooth speaker in the phone itself; the mic can still be chosen here.</div>') + '<p class="mut" style="font-size:13px;margin-top:8px">Pick only one to change it: the other stays Default. The data of each device stays inside that device. A laptop and a phone do not share bills by themselves.</p></div>' +
-      '@@log@@<div class="card"><h3>সহকারীর লগ <small>কী ঘটল</small></h3><p class="mut" style="font-size:13px;margin-bottom:8px">সহকারী আটকে গেলে এখানে দেখো কেন। লেখাগুলো আমাকে পাঠিও।</p><pre style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;background:#f4f7f5;padding:8px;border-radius:8px">' + esc(L.log.slice(-30).join('\n') || 'কিছু নেই') + '</pre><button class="btn block" data-act="logClear">লগ মুছো</button></div>' +
+      '@@log@@<div class="card"><h3>Assistant log <small>what happened</small></h3><p class="mut" style="font-size:13px;margin-bottom:8px">If the assistant gets stuck, see why here. Send me these lines.</p><pre style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;background:#f4f7f5;padding:8px;border-radius:8px">' + esc(L.log.slice(-30).join('\n') || 'Nothing') + '</pre><button class="btn block" data-act="logClear">Clear log</button></div>' +
       '@@cust@@<div class="card"><h3>Customer mode</h3><p class="mut" style="margin-bottom:12px;font-size:14px">The phone stays with the counter staff. Staff taps Start, the customer talks to the mic and hears the speaker. The bill is made only after the staff types the 6 digit Staff PIN. To leave customer mode the Staff PIN is needed too.</p>' +
       '<p class="mut" style="margin-bottom:10px;font-size:14px">' + (window.SLock.isOn() ? 'Staff PIN is set (6 digits).' : 'Staff PIN is not set yet.') + '</p>' +
       '<div class="btns"><button class="btn primary" data-act="cmPinSet">' + (window.SLock.isOn() ? 'Change Staff PIN' : 'Set Staff PIN') + '</button><button class="btn gold" data-act="cmOn">Start customer mode</button></div>' +
-      '<h3 style="margin-top:16px">Customer voice</h3><p class="mut" style="font-size:14px;margin-bottom:10px">Voice: <b>' + esc(s.cmVoice || gvoice()) + '</b></p><button class="btn gold block" style="margin-bottom:10px" data-act="vpOpenCm">👩 Customer voice বেছে নাও</button>' +
-      '<div class="field"><label>Speaking style (e.g. একটু হাসি হাসি, মিষ্টি করে, ধীরে ধীরে)</label><input id="cm-style" value="' + esc(s.cmStyle || '') + '"></div><button class="btn block" data-act="cmStyleSave">Save style</button>' +
+      '<h3 style="margin-top:16px">Customer voice</h3><p class="mut" style="font-size:14px;margin-bottom:10px">Voice: <b>' + esc(s.cmVoice || gvoice()) + '</b></p><button class="btn gold block" style="margin-bottom:10px" data-act="vpOpenCm">👩 Choose customer voice</button>' +
+      '<div class="field"><label>Speaking style (e.g. smiling, sweet, slow)</label><input id="cm-style" value="' + esc(s.cmStyle || '') + '"></div><button class="btn block" data-act="cmStyleSave">Save style</button>' +
       '</div>' +
       '@@cmteach@@<div class="card"><h3>Teach the customer voice</h3><p class="mut" style="margin-bottom:10px;font-size:14px">Lines written here are followed by the voice that talks to customers, every time. Example: "Ajwa dates are from Madina, sold per 500 g pack". Do not write a key, PIN or password. These lines can never switch off the safety rules (no discount, no reports, no other customers).</p>' +
       ((s.cmNotes || []).map((n, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(n) + '</div></div><div class="end"><button class="btn sm danger" data-act="cmNoteDel" data-i="' + i + '">Delete</button></div></div>').join('') || '<p class="mut" style="font-size:14px">Nothing taught yet.</p>') +
@@ -2573,11 +2573,11 @@
       ((s.cmDocs || []).map((d, i) => '<div class="row" style="cursor:default"><div class="main"><div class="t" style="white-space:normal">' + esc(d.name) + '</div><div class="s">' + d.text.length.toLocaleString('en-IN') + ' letters</div></div><div class="end"><button class="btn sm danger" data-act="cmDocDel" data-i="' + i + '">Delete</button></div></div>').join('') || '<p class="mut" style="font-size:14px">No PDF added yet.</p>') +
       '<p class="mut" style="font-size:13px;margin:8px 0">Used: ' + cmDocChars().toLocaleString('en-IN') + ' of ' + CM_DOC_MAX.toLocaleString('en-IN') + ' letters</p>' +
       '<input type="file" id="cmPdf" accept="application/pdf" style="display:none"><button class="btn gold block" data-act="cmDocAdd">📄 Add a PDF</button><p class="mut" id="cm-prog" style="font-size:13px;margin-top:6px"></p></div>' +
-      '@@lock@@<div class="card"><h3>App lock (PIN)</h3><p class="mut" style="margin-bottom:12px;font-size:14px">' + (window.Lock.isOn() ? 'PIN চালু আছে। অ্যাপ খুললে, বা এক মিনিটের বেশি বাইরে থাকলে PIN চাইবে।' : '৪ সংখ্যার PIN বসালে অন্য কেউ অ্যাপ খুলতে পারবে না।') + '</p>' +
-      (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">এখনই লক</button><button class="btn" data-act="lockChange">PIN বদলাও</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">লক বন্ধ করো</button>' : '<button class="btn primary block" data-act="lockSet">PIN বসাও</button>') +
-      (NATIVE ? '<div class="btns" style="margin-top:12px"><button class="btn ' + (window.Lock.bio.isOn() ? 'ghost' : 'gold') + '" data-act="bioToggle">' + (window.Lock.bio.isOn() ? '👆 আঙুলের ছাপ বন্ধ করো' : '👆 আঙুলের ছাপ চালু করো') + '</button></div><p class="mut" style="font-size:13px;margin-top:6px">ছাপ চালু থাকলে PIN-এর জায়গায় আঙুলের ছাপ চাইবে (মালিকের PIN, স্টাফের PIN সব জায়গায়)। PIN সবসময় থাকবে, ছাপ না মিললে PIN দেওয়া যাবে। ফোনে যার ছাপ সেভ করা আছে সে-ই ঢুকতে পারবে।</p>' : '') + '</div>' +
+      '@@lock@@<div class="card"><h3>App lock (PIN)</h3><p class="mut" style="margin-bottom:12px;font-size:14px">' + (window.Lock.isOn() ? 'PIN is on. It asks for the PIN when the app opens, or after more than one minute away.' : 'With a 4-digit PIN nobody else can open the app.') + '</p>' +
+      (window.Lock.isOn() ? '<div class="btns"><button class="btn primary" data-act="lockNow">Lock now</button><button class="btn" data-act="lockChange">Change PIN</button></div><button class="btn ghost block" style="margin-top:8px" data-act="lockOff">Turn lock off</button>' : '<button class="btn primary block" data-act="lockSet">Set PIN</button>') +
+      (NATIVE ? '<div class="btns" style="margin-top:12px"><button class="btn ' + (window.Lock.bio.isOn() ? 'ghost' : 'gold') + '" data-act="bioToggle">' + (window.Lock.bio.isOn() ? '👆 Turn fingerprint off' : '👆 Turn fingerprint on') + '</button></div><p class="mut" style="font-size:13px;margin-top:6px">When fingerprint is on, it asks for a fingerprint instead of the PIN (owner PIN and staff PIN everywhere). The PIN always stays, you can enter it if the fingerprint does not match. Anyone whose fingerprint is saved on the phone can get in.</p>' : '') + '</div>' +
       '@@backup@@<div class="card"><h3>Backup</h3><p class="mut" style="margin-bottom:12px;font-size:14px">All data is stored on this phone only. Download a backup often and keep it safe, for example in Google Drive.' + (s.lastBackup ? ' Last backup: ' + fmtDate(s.lastBackup.slice(0, 10)) + '.' : ' You have not made a backup yet.') + '</p>' +
-      '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
+      '<div class="btns"><button class="btn gold" data-act="backup">Download backup</button><button class="btn" data-act="restorePick">Restore</button></div>' + '<p class="mut" style="font-size:13px;margin:10px 0 6px">Settings are backed up automatically each time you save them (only the latest copy is kept).</p><button class="btn block" data-act="sbRestore">Restore settings from last auto-backup</button>' + (NATIVE ? '<div class="btns" style="margin-top:8px"><button class="btn" data-act="backupShare">Share backup (WhatsApp / Drive)</button></div><p class="mut" style="font-size:13px;margin-top:8px">Backups are saved in your phone storage: ECOLaver Business Management System / Backup</p>' : '') + '<input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>' +
       '@@danger@@<div class="card"><h3>Danger zone</h3><p class="mut" style="margin-bottom:12px;font-size:14px">Testing is over? Clear everything and start fresh.</p><button class="btn danger block" data-act="resetAll">Delete all business data</button><button class="btn ghost block" style="margin-top:8px" data-act="resetAll" data-full="1">Delete everything (including company details)</button></div></div>';
     const parts = {};
     all.replace(/<\/div>$/, '').split(/@@(\w+)@@/).forEach((x, i, a) => { if (i % 2 === 1) parts[x] = a[i + 1]; });
@@ -2588,10 +2588,10 @@
     ['upd', 'check', 'App update', 'Check for a new version'],
     ['thank', 'users', 'Thank you voice', 'What is said after a bill is saved'],
     ['gem', 'gear', 'Assistant voice and key', 'API key, voice choice'],
-    ['priv', 'gear', 'কাস্টমার তথ্যের তালা', 'Secret words for customer details'],
-    ['teach', 'clip', 'সহকারীকে শেখাও', 'Lines the assistant will follow'],
+    ['priv', 'gear', 'Customer details lock', 'Secret words for customer details'],
+    ['teach', 'clip', 'Teach the assistant', 'Lines the assistant will follow'],
     ['mic', 'gear', 'Mic, speaker and sound', 'Mic, speaker, volume, speed, Bluetooth'],
-    ['log', 'alert', 'সহকারীর লগ', 'Why the assistant stopped'],
+    ['log', 'alert', 'Assistant log', 'Why the assistant stopped'],
     ['cust', 'users', 'Customer mode', 'Customer makes his own bill, staff PIN'],
     ['cmteach', 'clip', 'Customer: teach & PDFs', 'Lines and PDFs the customer voice learns from'],
     ['lock', 'gear', 'App lock (PIN)', 'PIN to open the app'],
@@ -2699,7 +2699,7 @@
       '<button class="btn primary block" data-act="peCalc">Calculate</button></div>' +
       (res ? '<div class="card"><h3>Before and after</h3>' + (res.warn.length ? res.warn.map(w => '<div class="note" style="color:#c0392b;font-weight:700">' + esc(w) + '</div>').join('') : '<div class="note">New total investment ' + money(res.newVal) + '. Everything balances.</div>') +
         xtab('', [['Name', 0], ['Due', 1], ['Paid', 1], ['+/−', 1], ['Before %', 1], ['Gain %', 1], ['Cut %', 1], ['After %', 1]], res.rows.filter(r => r.due || r.paid || r.before || r.after).map(r => [esc(r.name), money(r.due), money(r.paid), r.paid >= r.due ? '<span style="color:#0a6b3a">+' + money(D.r2(r.paid - r.due)) + '</span>' : '<span style="color:#c0392b">−' + money(D.r2(r.due - r.paid)) + '</span>', pnumF(r.before), r.gain ? '<span style="color:#0a6b3a">+' + pnumF(r.gain) + '</span>' : '-', r.loss ? '<span style="color:#c0392b">−' + pnumF(r.loss) + '</span>' : '-', '<b>' + pnumF(r.after) + '</b>'])) +
-        '<div class="card" style="background:#f4f7f5;margin-top:12px"><h3>সহজ ভাষায়</h3>' + res.rows.filter(r => r.due || r.paid).map(r => '<p style="margin:6px 0;font-size:14px;line-height:1.5"><b>' + esc(r.name) + ':</b> ' + (r.paid > r.due ? 'দেওয়ার কথা ' + money(r.due) + ', দিয়েছে ' + money(r.paid) + ' (' + money(D.r2(r.paid - r.due)) + ' বেশি), তাই শতাংশ ' + pnumF(r.gain) + ' বাড়লো।' : r.paid < r.due ? 'দেওয়ার কথা ' + money(r.due) + ', দিয়েছে ' + money(r.paid) + ' (' + money(D.r2(r.due - r.paid)) + ' কম), তাই শতাংশ ' + pnumF(r.loss) + ' কমলো।' : 'ঠিক নিজের ভাগ ' + money(r.due) + ' দিয়েছে, শতাংশ একই থাকলো।') + '</p>').join('') + '</div>' +
+        '<div class="card" style="background:#f4f7f5;margin-top:12px"><h3>In simple words</h3>' + res.rows.filter(r => r.due || r.paid).map(r => '<p style="margin:6px 0;font-size:14px;line-height:1.5"><b>' + esc(r.name) + ':</b> ' + (r.paid > r.due ? 'Should give ' + money(r.due) + ', gave ' + money(r.paid) + ' (' + money(D.r2(r.paid - r.due)) + ' more), so the percent ' + pnumF(r.gain) + ' went up.' : r.paid < r.due ? 'Should give ' + money(r.due) + ', gave ' + money(r.paid) + ' (' + money(D.r2(r.due - r.paid)) + ' less), so the percent ' + pnumF(r.loss) + ' went down.' : 'Exactly their share ' + money(r.due) + ' given, percent stays the same.') + '</p>').join('') + '</div>' +
         
         (res.ok ? '<button class="btn primary block" data-act="peApply">Save these new shares</button>' : '') + '</div>' : '') + '</div>';
   };
@@ -2760,7 +2760,7 @@
       if (S.busyVoice) return;
       S.busyVoice = 1;
       try {
-        toast('বলুন…');
+        toast('Speak…');
         const text = await listenOnce(voiceLang());
         if (text && cur.n === 'bill' && S.bill) applyVoice(text);
       } catch (e) { toast(e.message || 'Could not hear you', 1); }
@@ -2797,14 +2797,14 @@
     chatBig() { chSize(CH.frac < 0.7 ? 0.85 : 0.5); },
     chatLive() { chTap(); },
     chatLang(el) { D.saveSettings({ voiceLang: el.dataset.v }); chOptRefresh(); },
-    chatSrc(el) { D.saveSettings({ dictSrc: el.dataset.v }); chOptRefresh(); toast(el.dataset.v === 'ai' ? 'এখন থেকে AI লিখবে (ধীরে, কিন্তু বেশি নির্ভুল)' : 'এখন থেকে ফোন লিখবে (সাথে সাথে)'); },
+    chatSrc(el) { D.saveSettings({ dictSrc: el.dataset.v }); chOptRefresh(); toast(el.dataset.v === 'ai' ? 'From now AI will write the text (slower, but more accurate)' : 'From now the phone will write the text (instant)'); },
     async chatClear() {
-      const ok = await confirmSheet({ title: 'চ্যাট মুছবে?', text: 'সব পুরোনো বার্তা মুছে যাবে।', ok: 'মুছো' });
+      const ok = await confirmSheet({ title: 'Clear chat?', text: 'All old messages will be deleted.', ok: 'Delete' });
       if (!ok) return; CH.msgs = []; chSave(); chRender();
     },
     asstMic() {
       if (window.Live.on) return liveStop();
-      if (!gemOn()) { toast('Settings-এ Voice key বসাও আর "Use assistant voice" টিক দাও', 1); return go('setSec', { kind: 'gem' }); }
+      if (!gemOn()) { toast('Set the Voice key in Settings and tick "Use assistant voice"', 1); return go('setSec', { kind: 'gem' }); }
       liveStart();
     },
     async asstYes() {
@@ -2844,11 +2844,11 @@
     lockSet() { window.Lock.setup(); },
     async bioToggle() {
       const L = window.Lock;
-      if (L.bio.isOn()) { if (!(await pinOk('ছাপ বন্ধ করতে মালিকের PIN দাও'))) return; L.bio.disable(); toast('ছাপ বন্ধ'); return draw(true); }
-      if (!L.isOn()) return toast('আগে PIN বসাও', 1);
-      if (!(await L.bio.supported())) return toast('এই ফোনে ফিঙ্গারপ্রিন্ট চালু নেই। ফোনের Settings-এ আঙুলের ছাপ সেভ করো।', 1);
-      if (!(await pinOk('ছাপ চালু করতে মালিকের PIN দাও'))) return;
-      try { await L.bio.enable(); toast('ছাপ চালু ✔'); } catch (e) { toast('ছাপ চালু হয়নি', 1); }
+      if (L.bio.isOn()) { if (!(await pinOk('Enter the owner PIN to turn fingerprint off'))) return; L.bio.disable(); toast('Fingerprint off'); return draw(true); }
+      if (!L.isOn()) return toast('Set a PIN first', 1);
+      if (!(await L.bio.supported())) return toast('Fingerprint is not set up on this phone. Save a fingerprint in the phone Settings.', 1);
+      if (!(await pinOk('Enter the owner PIN to turn fingerprint on'))) return;
+      try { await L.bio.enable(); toast('Fingerprint on ✔'); } catch (e) { toast('Fingerprint not turned on', 1); }
       draw(true);
     },
     lockChange() { window.Lock.change(); },
@@ -2919,14 +2919,14 @@
     },
     async cmExit() {
       if (window.SLock.isOn()) {
-        const ok = await window.SLock.ask('Staff PIN', 'Customer mode বন্ধ করতে স্টাফ PIN দাও');
+        const ok = await window.SLock.ask('Staff PIN', 'Enter the staff PIN to turn Customer mode off');
         if (!ok) return;
       }
       if (window.Live.on) liveStop();
       closeSheet(); S.bill = null; L.paying = false; cmSet(false); S.stack = []; cur = { n: 'home', p: {} }; draw();
     },
     async cmPinSet() {
-      if (!(await pinOk('Staff PIN বসাতে মালিকের PIN দাও'))) return;
+      if (!(await pinOk('Enter the owner PIN to set the Staff PIN'))) return;
       window.SLock.fresh();
     },
     cmPay() {
@@ -2936,7 +2936,7 @@
     },
     async cmStaff() {
       if (!window.SLock.isOn()) return toast('Staff PIN is not set. Ask the owner.', 1);
-      const ok = await window.SLock.ask('Staff PIN', 'পেমেন্ট পেয়ে গেলে কাউন্টারের স্টাফ PIN দিন');
+      const ok = await window.SLock.ask('Staff PIN', 'Counter staff: enter your PIN once payment is received');
       if (!ok) return;
       await cmSave();
     },
@@ -3047,22 +3047,22 @@
     whenEdit(el) {
       const k = el.dataset.k, r = D.find(k, el.dataset.id); if (!r) return;
       const t = r.ts ? new Date(r.ts) : new Date(), hm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
-      openSheet('<h2>তারিখ ও সময় বদলাও</h2><p class="mut" style="margin-bottom:10px">এখন: <b>' + esc(billWhen(r)) + '</b><br>বদলালে রিপোর্টের দিনের হিসাবও বদলে যাবে।</p>' +
-        '<div class="two"><div class="field"><label>তারিখ</label><input type="date" id="wh-d" max="' + D.today() + '" value="' + esc(r.date || D.today()) + '"></div><div class="field"><label>সময়</label><input type="time" id="wh-t" value="' + hm + '"></div></div>' +
-        '<div class="btns"><button class="btn ghost" data-act="confNo">বাতিল</button><button class="btn primary" data-act="whenSave" data-k="' + k + '" data-id="' + r.id + '">সেভ করো</button></div>');
+      openSheet('<h2>Change date and time</h2><p class="mut" style="margin-bottom:10px">Now: <b>' + esc(billWhen(r)) + '</b><br>Changing it also changes the day the reports count it in.</p>' +
+        '<div class="two"><div class="field"><label>Date</label><input type="date" id="wh-d" max="' + D.today() + '" value="' + esc(r.date || D.today()) + '"></div><div class="field"><label>Time</label><input type="time" id="wh-t" value="' + hm + '"></div></div>' +
+        '<div class="btns"><button class="btn ghost" data-act="confNo">Cancel</button><button class="btn primary" data-act="whenSave" data-k="' + k + '" data-id="' + r.id + '">Save</button></div>');
     },
     whenSave(el) {
       const k = el.dataset.k, r = D.find(k, el.dataset.id), old = r ? billWhen(r) : '';
       const res = D.setWhen(k, el.dataset.id, ($('#wh-d') || {}).value, ($('#wh-t') || {}).value);
       if (!res.ok) return toast(res.error, 1);
-      closeSheet(); toast('বদলে গেছে: ' + old + ' → ' + billWhen(D.find(k, el.dataset.id))); draw(true);
+      closeSheet(); toast('Changed: ' + old + ' → ' + billWhen(D.find(k, el.dataset.id))); draw(true);
     },
     purOpen(el) {
       const pu = D.find('purchases', el.dataset.id);
       openSheet('<h2>' + pu.no + ' · ' + esc(pu.vendorName) + '</h2><p class="mut" style="margin-bottom:8px">' + billWhen(pu) + '</p><div class="card" style="padding:8px 12px">' +
         pu.lines.map(l => '<div class="kv"><span>' + esc(l.name) + ' × ' + qf(l.qty) + ' ' + l.unit + '</span><b>' + money(l.total) + '</b></div>').join('') +
         (pu.extra ? '<div class="kv"><span>Extra costs (paid by you)</span><b>' + money(pu.extra) + '</b></div>' : '') + '<div class="kv"><span>Real total cost</span><b>' + money(pu.total) + '</b></div><div class="kv"><span>Paid to seller</span><b>' + money(pu.paid) + '</b></div></div>' +
-        '<div class="btns"><button class="btn ghost" data-act="confNo">Close</button><button class="btn danger" data-act="purDel" data-id="' + pu.id + '">Delete</button></div><button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="purchases" data-id="' + pu.id + '">🕒 তারিখ ও সময় বদলাও</button>');
+        '<div class="btns"><button class="btn ghost" data-act="confNo">Close</button><button class="btn danger" data-act="purDel" data-id="' + pu.id + '">Delete</button></div><button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="purchases" data-id="' + pu.id + '">🕒 Change date and time</button>');
     },
     async purDel(el) {
       const id = el.dataset.id; closeSheet();
@@ -3087,7 +3087,7 @@
         b.entries.map(e => '<div class="kv"><span>' + esc(e.name) + '</span><b>' + e.count + ' pcs</b></div>').join('') +
         '<div class="kv"><span>' + esc(b.rawName) + ' used</span><b>' + qf(b.rawUsed) + ' ' + b.rawUnit + '</b></div>' +
         b.packUsed.map(u => '<div class="kv"><span>' + esc(u.name) + ' used</span><b>' + qf(u.qty) + ' pcs</b></div>').join('') + '</div>' +
-        '<div class="btns"><button class="btn ghost" data-act="confNo">Close</button><button class="btn danger" data-act="batchUndo" data-id="' + b.id + '">Undo packing</button></div><button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="batches" data-id="' + b.id + '">🕒 তারিখ ও সময় বদলাও</button>');
+        '<div class="btns"><button class="btn ghost" data-act="confNo">Close</button><button class="btn danger" data-act="batchUndo" data-id="' + b.id + '">Undo packing</button></div><button class="btn ghost block" style="margin-top:8px" data-act="whenEdit" data-k="batches" data-id="' + b.id + '">🕒 Change date and time</button>');
     },
     async batchUndo(el) {
       const id = el.dataset.id; closeSheet();
@@ -3246,34 +3246,34 @@
     logClear() { L.log.length = 0; draw(true); },
     async privSave() {
       const w = ($('#pl-words').value || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 6);
-      if (!w.length) return toast('অন্তত একটা নাম লেখো', 1);
-      if (!(await pinOk('তালার শব্দ বদলাতে মালিকের PIN দাও'))) return;
-      D.state.settings.privLock = w; D.save(); L.privUntil = 0; toast('তালা চালু ✔'); draw(true);
+      if (!w.length) return toast('Write at least one name', 1);
+      if (!(await pinOk('Enter the owner PIN to change the lock words'))) return;
+      D.state.settings.privLock = w; D.save(); L.privUntil = 0; toast('Lock on ✔'); draw(true);
     },
-    privOff() { toast('তালা বন্ধ করা যাবে না। নাম বদলাতে পারো', 1); },
+    privOff() { toast('The lock cannot be turned off. You can change the names', 1); },
     suPin() { window.Lock.setup(); },
     suStaff() { window.SLock.setup(); },
     async suKey() {
       const k = (($('#su-key') || {}).value || '').trim();
-      if (k.length < 20) return toast('key ছোট মনে হচ্ছে, পুরোটা বসাও', 1);
+      if (k.length < 20) return toast('The key looks too short, enter all of it', 1);
       let st = 0;
       try {
         const ac = new AbortController(), to = setTimeout(() => ac.abort(), 9000);
         const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': k }, signal: ac.signal });
         clearTimeout(to); st = r.status;
       } catch (e) { }
-      if (st === 400 || st === 401 || st === 403) return toast('key ঠিক নেই (' + st + ')। আবার দেখো', 1);
+      if (st === 400 || st === 401 || st === 403) return toast('The key is not valid (' + st + '). Check again', 1);
       D.saveSettings({ geminiKey: k, geminiOn: true });
-      toast(st === 200 ? 'key ঠিক আছে ✔' : 'যাচাই করা গেল না (নেট?), রেখে দিলাম');
+      toast(st === 200 ? 'Key is valid ✔' : 'Could not verify (internet?), kept it');
       setupCheck();
     },
     suNames() {
       const w = (($('#su-names') || {}).value || '').split(/[\n,]/).map(x => x.trim()).filter(Boolean).slice(0, 6);
-      if (!w.length) return toast('অন্তত একটা নাম লেখো', 1);
-      D.state.settings.privLock = w; D.save(); L.privUntil = 0; toast('তালা চালু ✔');
+      if (!w.length) return toast('Write at least one name', 1);
+      D.state.settings.privLock = w; D.save(); L.privUntil = 0; toast('Lock on ✔');
       setupCheck();
     },
-    noteAdd() { try { D.addNote($('#t-note').value); toast('শিখে নিলাম ✔'); draw(true); } catch (e) { toast(e.message, 1); } },
+    noteAdd() { try { D.addNote($('#t-note').value); toast('Learned ✔'); draw(true); } catch (e) { toast(e.message, 1); } },
     noteDel(el) { D.removeNote(el.dataset.i); draw(true); },
     async devFind() { try { S.devs = await window.Live.devices(); draw(true); toast('Found ' + S.devs.mics.length + ' mics, ' + S.devs.spk.length + ' speakers'); } catch (e) { toast(e.message, 1); } },
     devSave() { D.saveSettings({ micId: $('#d-mic').value, spkId: $('#d-spk').value, btMode: $('#d-bt').checked, allowInt: $('#d-int').checked, echoOff: $('#d-echo').checked, keepAwake: $('#d-wake').checked, idleMin: +$('#d-idle').value, asstVol: +$('#d-vol').value || 1, asstSpd: +$('#d-spd').value || 1 }); toast('Saved'); },
@@ -3336,8 +3336,8 @@
       S.bkList = { dir: where, files: files.slice(0, 15) };
       if (!S.bkNoAuto) {
         const nm = files[0].name.replace(/\.json$/i, '');
-        const ok = await confirmSheet({ title: 'সবচেয়ে নতুন ব্যাকআপ রিস্টোর করবে?', text: nm + '\nফোনের সব ডেটা এই ব্যাকআপ দিয়ে বদলে যাবে।', ok: 'রিস্টোর', danger: true });
-        if (ok) { try { const r = await plug('Filesystem').readFile({ path: BK_DIR + '/' + files[0].name, directory: where, encoding: 'utf8' }); D.importJSON(r.data); S.bill = S.buy = S.order = S.pack = null; toast('ব্যাকআপ রিস্টোর হয়েছে'); tab('home'); } catch (e) { toast(e.message, 1); } return; }
+        const ok = await confirmSheet({ title: 'Restore the newest backup?', text: nm + '\nAll data on this phone will be replaced by this backup.', ok: 'Restore', danger: true });
+        if (ok) { try { const r = await plug('Filesystem').readFile({ path: BK_DIR + '/' + files[0].name, directory: where, encoding: 'utf8' }); D.importJSON(r.data); S.bill = S.buy = S.order = S.pack = null; toast('Backup restored'); tab('home'); } catch (e) { toast(e.message, 1); } return; }
       }
       openSheet('<h2>Restore from backup</h2><p class="mut" style="margin-bottom:12px;font-size:14px">Folder: ' + esc(BK_DIR) + '. Newest first. Tap the one you want.</p><div class="pick">' +
         S.bkList.files.map((f, i) => '<div class="row" data-act="restoreFrom" data-i="' + i + '"><div class="ico gold">' + ic('clip') + '</div><div class="main"><div class="t">' + esc(f.name.replace(/\.json$/i, '')) + '</div></div></div>').join('') +
@@ -3361,6 +3361,55 @@
     }
   };
 
+
+  /* ---- automatic settings backup: every time settings are saved, one file "settings-latest.json" is rewritten (the older copy is replaced) ---- */
+  const SB_NAME = 'settings-latest.json', SB_DIR = BK_DIR + '/Settings Backup', SB_LS = 'ecolaver_settings_bak';
+  const SB_SKIP = ['geminiKey', 'privLock', 'lastBackup', 'asstNotes', 'asstDocs'];
+  function sbPayload() {
+    const o = JSON.parse(JSON.stringify(D.state.settings || {}));
+    SB_SKIP.forEach(k => { delete o[k]; });
+    return o;
+  }
+  let sbLast = '', sbTimer = null;
+  async function sbWrite() {
+    try {
+      const body = JSON.stringify(sbPayload());
+      if (body === sbLast) return;
+      sbLast = body;
+      const json = JSON.stringify({ app: 'ECOLaver settings backup', saved: new Date().toISOString(), settings: JSON.parse(body) });
+      try { localStorage.setItem(SB_LS, json); } catch (e) { }
+      if (NATIVE) {
+        const fs = plug('Filesystem'); if (!fs) return;
+        for (const dir of ['EXTERNAL_STORAGE', 'DOCUMENTS']) {
+          try { await fs.writeFile({ path: SB_DIR + '/' + SB_NAME, data: json, directory: dir, encoding: 'utf8', recursive: true }); return; } catch (e) { }
+        }
+      }
+    } catch (e) { }
+  }
+  function sbSoon() { clearTimeout(sbTimer); sbTimer = setTimeout(sbWrite, 1200); }
+  (function () { const o = D.saveSettings; D.saveSettings = function () { const r = o.apply(this, arguments); sbSoon(); return r; }; })();
+  async function sbRead() {
+    if (NATIVE) {
+      const fs = plug('Filesystem');
+      for (const dir of ['EXTERNAL_STORAGE', 'DOCUMENTS']) {
+        try { const r = await fs.readFile({ path: SB_DIR + '/' + SB_NAME, directory: dir, encoding: 'utf8' }); if (r && r.data) return r.data; } catch (e) { }
+      }
+    }
+    try { return localStorage.getItem(SB_LS) || ''; } catch (e) { return ''; }
+  }
+  Object.assign(ACT, {
+    async sbRestore() {
+      const txt = await sbRead();
+      let d = null; try { d = JSON.parse(txt); } catch (e) { }
+      if (!d || !d.settings) return toast('No settings backup found yet', 1);
+      const when = d.saved ? new Date(d.saved).toLocaleString('en-IN') : '';
+      const ok = await confirmSheet({ title: 'Restore settings?', text: 'Settings will go back to the last automatic backup' + (when ? ' (' + when + ')' : '') + '. Your bills, stock and customers are not changed. Keys and PINs are not touched.', ok: 'Restore', danger: true });
+      if (!ok) return;
+      const o = d.settings; SB_SKIP.forEach(k => { delete o[k]; });
+      ['__proto__', 'constructor', 'prototype'].forEach(k => { delete o[k]; });
+      D.saveSettings(o); toast('Settings restored'); draw(true);
+    }
+  });
   const V = s => { const e = $(s); return e ? e.value : ''; };
   Object.assign(ACT, {
     invNew() { invSheet(); }, invEdit(el) { invSheet(el.dataset.id); },
@@ -3549,7 +3598,7 @@
   function bcCreate(itemId, cat, sub, wt, q, qty) {
     const d = bcd(), pre = cat + sub + wt + q;
     const n = Math.max.apply(null, d.batches.filter(b => b.code.slice(0, 8) === pre).map(b => +b.code.slice(8)).concat([0])) + 1;
-    if (n > 999) throw new Error('এই ধরনের ব্যাচ ৯৯৯ পার হয়ে গেছে');
+    if (n > 999) throw new Error('Batches of this kind have passed 999');
     const b = { code: pre + String(n).padStart(3, '0'), itemId, qty: D.r3(+qty || 0), date: D.today(), ts: Date.now() };
     d.batches.push(b);
     d.last = { c: cat, s: sub, q };
@@ -3619,15 +3668,15 @@
       const name = 'BARCODE-' + code + (sheet ? '-sheet' : '') + '.png', data = bcPng(b, sheet);
       if (plug('Filesystem')) await shareFile(name, data, false, 'Barcode ' + bcFmt(code));
       else { const a = document.createElement('a'); a.href = 'data:image/png;base64,' + data; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
-    } catch (e) { toast(e.message || 'শেয়ার হয়নি', 1); }
+    } catch (e) { toast(e.message || 'Not shared', 1); }
   }
 
   /* screens */
   SCREENS.barcodes = () => {
     const d = bcd(), list = d.batches.slice().sort((a, b) => b.ts - a.ts);
-    return top('Batch Barcodes', 'প্রতি ব্যাচে একটা বারকোড') + '<div class="page"><div class="btns" style="margin-bottom:10px"><button class="btn primary block" data-act="bcNew">' + ic('plus') + 'নতুন ব্যাচ</button><button class="btn ghost block" data-act="goto" data-n="bcLists">' + ic('gear') + 'কোড তালিকা</button></div><div class="card">' +
-      (list.map(b => { const it = D.item(b.itemId); return '<div class="row" data-act="bcOpen" data-c="' + b.code + '"><div class="ico gold">' + ic('tag') + '</div><div class="main"><div class="t">' + esc(it ? it.name : bcTitle(b.code)) + '</div><div class="s">' + bcFmt(b.code) + ' · বাকি ' + qf(bcLeft(b)) + ' / ' + qf(b.qty) + '</div></div></div>'; }).join('') ||
-        empty('tag', 'এখনো কোনো ব্যাচ নেই', 'Pack করলে নিজে তৈরি হবে, অথবা "নতুন ব্যাচ" চাপো।')) + '</div></div>';
+    return top('Batch Barcodes', 'One barcode per batch') + '<div class="page"><div class="btns" style="margin-bottom:10px"><button class="btn primary block" data-act="bcNew">' + ic('plus') + 'New batch</button><button class="btn ghost block" data-act="goto" data-n="bcLists">' + ic('gear') + 'Code list</button></div><div class="card">' +
+      (list.map(b => { const it = D.item(b.itemId); return '<div class="row" data-act="bcOpen" data-c="' + b.code + '"><div class="ico gold">' + ic('tag') + '</div><div class="main"><div class="t">' + esc(it ? it.name : bcTitle(b.code)) + '</div><div class="s">' + bcFmt(b.code) + ' · left ' + qf(bcLeft(b)) + ' / ' + qf(b.qty) + '</div></div></div>'; }).join('') ||
+        empty('tag', 'No batches yet', 'It is made automatically when you Pack, or tap "New batch".')) + '</div></div>';
   };
   function bcWtUnit(arr) {
     const f = arr && arr[0] ? String(arr[0][1]).toLowerCase() : '';
@@ -3644,19 +3693,19 @@
     S.bcLC = lc;
     const wts = bcWts(lc), unit = bcWtUnit(wts), subs = d.subs[lc] || [];
     const del = (k, i) => '<button class="btn sm ghost" data-act="bcDelEnt" data-k="' + k + '" data-i="' + i + '">×</button>';
-    const add = k => '<button class="btn ghost block" data-act="bcAddEnt" data-k="' + k + '">' + ic('plus') + 'নতুন যোগ</button>';
+    const add = k => '<button class="btn ghost block" data-act="bcAddEnt" data-k="' + k + '">' + ic('plus') + 'Add new</button>';
     const row = (a, k, i, extra) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="' + k + '" data-i="' + i + '" style="flex:1;min-width:0">' + (extra || '') + del(k, i) + '</div>';
     const catRows = d.cats.map((a, i) => {
       const on = a[0] === lc;
-      return '<div class="field" style="display:flex;gap:8px;align-items:center;' + (on ? 'background:var(--gold-soft,#fff3c4);border-radius:14px;padding:6px' : '') + '"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="cats" data-i="' + i + '" style="flex:1;min-width:0"><button class="btn sm ' + (on ? 'primary' : 'ghost') + '" data-act="bcOpenCat" data-c="' + a[0] + '">' + (on ? 'খোলা' : 'খুলো') + '</button>' + del('cats', i) + '</div>';
+      return '<div class="field" style="display:flex;gap:8px;align-items:center;' + (on ? 'background:var(--gold-soft,#fff3c4);border-radius:14px;padding:6px' : '') + '"><b style="min-width:30px">' + a[0] + '</b><input value="' + esc(a[1]) + '" data-bce="cats" data-i="' + i + '" style="flex:1;min-width:0"><button class="btn sm ' + (on ? 'primary' : 'ghost') + '" data-act="bcOpenCat" data-c="' + a[0] + '">' + (on ? 'Closed' : 'Open') + '</button>' + del('cats', i) + '</div>';
     }).join('');
-    const wrows = wts.map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input type="number" inputmode="decimal" step="any" value="' + esc(bcWtNum(a[1], unit)) + '" data-bce="wts:' + lc + '" data-i="' + i + '" style="flex:1;min-width:0"><span class="mut bc-u" style="min-width:34px">' + (unit === 'pcs' ? 'পিস' : unit) + '</span>' + del('wts:' + lc, i) + '</div>').join('');
-    return top('কোড তালিকা', 'ক্যাটাগরি ধরে সাজানো') + '<div class="page" style="padding-bottom:90px"><div class="note">কোড নম্বর বদলায় না। যা লিখবে বা বদলাবে, সবার শেষে একটাই "সব সেভ করো" চাপলে সব সেভ হবে। ক্যাটাগরির পাশে "খুলো" চাপলে তার সাব-ক্যাটাগরি আর নেট ওয়েট নিচে খুলবে।</div>' +
-      '<div class="card"><h3>ক্যাটাগরি (প্রথম ২ সংখ্যা)</h3>' + catRows + add('cats') + '</div>' +
-      '<div class="card"><h3>সাব-ক্যাটাগরি · ' + esc(bcName(d.cats, lc)) + '</h3>' + subs.map((a, i) => row(a, 'subs:' + lc, i)).join('') + add('subs:' + lc) + '</div>' +
-      '<div class="card"><h3>নেট ওয়েট · ' + esc(bcName(d.cats, lc)) + '</h3><div class="field"><label>এই ক্যাটাগরির একক (একবারই বেছে নাও)</label><select id="bl-unit" data-bc="wunit"><option value="kg"' + (unit === 'kg' ? ' selected' : '') + '>কেজি (kg)</option><option value="L"' + (unit === 'L' ? ' selected' : '') + '>লিটার (L)</option><option value="pcs"' + (unit === 'pcs' ? ' selected' : '') + '>পিস</option></select></div><div class="hint" style="margin-bottom:8px">শুধু সংখ্যা লেখো। যেমন কেজিতে 0.5 = ৫০০ গ্রাম, 0.25 = ২৫০ গ্রাম, 1 = ১ কেজি।</div>' + wrows + add('wts:' + lc) + '</div>' +
-      '<div class="card"><h3>কোয়ালিটি · ' + esc(bcName(d.cats, lc)) + '</h3>' + bcQuals(lc).map((a, i) => row(a, 'quals:' + lc, i)).join('') + add('quals:' + lc) + '</div></div>' +
-      '<div class="sticky-save"><button class="btn primary block" data-act="bcSaveAll">সব সেভ করো</button></div>';
+    const wrows = wts.map((a, i) => '<div class="field" style="display:flex;gap:8px;align-items:center"><b style="min-width:30px">' + a[0] + '</b><input type="number" inputmode="decimal" step="any" value="' + esc(bcWtNum(a[1], unit)) + '" data-bce="wts:' + lc + '" data-i="' + i + '" style="flex:1;min-width:0"><span class="mut bc-u" style="min-width:34px">' + (unit === 'pcs' ? 'pcs' : unit) + '</span>' + del('wts:' + lc, i) + '</div>').join('');
+    return top('Code list', 'Sorted by category') + '<div class="page" style="padding-bottom:90px"><div class="note">Code numbers never change. Whatever you write or change is saved all at once when you tap "Save all" at the end. Tap "Open" next to a category to open its sub-categories and net weights below.</div>' +
+      '<div class="card"><h3>Category (first 2 digits)</h3>' + catRows + add('cats') + '</div>' +
+      '<div class="card"><h3>Sub-category · ' + esc(bcName(d.cats, lc)) + '</h3>' + subs.map((a, i) => row(a, 'subs:' + lc, i)).join('') + add('subs:' + lc) + '</div>' +
+      '<div class="card"><h3>Net weight · ' + esc(bcName(d.cats, lc)) + '</h3><div class="field"><label>Unit of this category (choose once)</label><select id="bl-unit" data-bc="wunit"><option value="kg"' + (unit === 'kg' ? ' selected' : '') + '>Kilogram (kg)</option><option value="L"' + (unit === 'L' ? ' selected' : '') + '>Litre (L)</option><option value="pcs"' + (unit === 'pcs' ? ' selected' : '') + '>pcs</option></select></div><div class="hint" style="margin-bottom:8px">Write numbers only. For example in kg: 0.5 = 500 g, 0.25 = 250 g, 1 = 1 kg.</div>' + wrows + add('wts:' + lc) + '</div>' +
+      '<div class="card"><h3>Quality · ' + esc(bcName(d.cats, lc)) + '</h3>' + bcQuals(lc).map((a, i) => row(a, 'quals:' + lc, i)).join('') + add('quals:' + lc) + '</div></div>' +
+      '<div class="sticky-save"><button class="btn primary block" data-act="bcSaveAll">Save all</button></div>';
   };
   function bcSavePage(quiet) {
     const d = bcd(), lc = S.bcLC; let ok = true, bad = '';
@@ -3666,9 +3715,9 @@
       const k = inp.dataset.bce, a = bcList(k)[+inp.dataset.i]; let v = inp.value.trim();
       if (!a) return;
       if (k.indexOf('wts:') === 0) {
-        if (!(+v > 0)) { ok = false; bad = 'ওজনের ঘরে ঠিক সংখ্যা লেখো'; return; }
+        if (!(+v > 0)) { ok = false; bad = 'Write a valid number in the weight box'; return; }
         v = (+v) + unit;
-      } else if (!v) { ok = false; bad = 'নাম খালি রাখা যাবে না'; return; }
+      } else if (!v) { ok = false; bad = 'The name cannot be empty'; return; }
       todo.push([a, v]);
     });
     if (!ok) { if (!quiet) toast(bad, 1); return false; }
@@ -3683,34 +3732,34 @@
     const it = D.item(b.itemId), sold = bcSold(code);
     openSheet('<h2>' + esc(it ? it.name : bcTitle(code)) + '</h2><div style="margin:8px 0">' + bcBarSvg(code) + '</div>' +
       '<div style="height:8px"></div>' +
-      '<div class="card" style="padding:8px 12px"><div class="kv"><span>মোট প্যাকেট</span><b>' + qf(b.qty) + '</b></div><div class="kv"><span>বিক্রি হয়েছে</span><b>' + qf(sold) + '</b></div><div class="kv"><span>বাকি</span><b>' + qf(bcLeft(b)) + '</b></div></div>' +
-      '<div class="btns"><button class="btn primary" data-act="bcImg" data-c="' + code + '">' + ic('share') + 'বারকোড ছবি</button><button class="btn ghost" data-act="bcImg" data-c="' + code + '" data-s="1">' + ic('print') + 'স্টিকার শিট (২৪টা)</button></div>' +
-      '<div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="confNo">বন্ধ</button>' + (sold ? '' : '<button class="btn danger" data-act="bcDel" data-c="' + code + '">ব্যাচ মুছো</button>') + '</div>');
+      '<div class="card" style="padding:8px 12px"><div class="kv"><span>Total packets</span><b>' + qf(b.qty) + '</b></div><div class="kv"><span>Sold</span><b>' + qf(sold) + '</b></div><div class="kv"><span>Left</span><b>' + qf(bcLeft(b)) + '</b></div></div>' +
+      '<div class="btns"><button class="btn primary" data-act="bcImg" data-c="' + code + '">' + ic('share') + 'Barcode image</button><button class="btn ghost" data-act="bcImg" data-c="' + code + '" data-s="1">' + ic('print') + 'Sticker sheet (24)</button></div>' +
+      '<div class="btns" style="margin-top:8px"><button class="btn ghost" data-act="confNo">Close</button>' + (sold ? '' : '<button class="btn danger" data-act="bcDel" data-c="' + code + '">Delete batch</button>') + '</div>');
   }
 
   /* new batch by hand (for stock that is already there) */
-  function bcWtSelect(id, val, cat) { return sel(id, 'নেট ওয়েট', bcOpts(bcWts(cat)), val); }
+  function bcWtSelect(id, val, cat) { return sel(id, 'Net weight', bcOpts(bcWts(cat)), val); }
   function bcSubOpts(c) { const d = bcd(); return (d.subs[c] || []).length ? bcOpts(d.subs[c]) : [['01', '01']]; }
   function bcNewSheet() {
     const d = bcd(), items = bcItems(), l = d.last || {};
-    if (!items.length) return toast('আগে প্রোডাক্ট Pack করো বা স্টকে প্রোডাক্ট যোগ করো', 1);
+    if (!items.length) return toast('First Pack a product or add a product to stock', 1);
     const c = l.c || d.cats[0][0], it = items[0];
-    openSheet('<h2>নতুন ব্যাচ</h2><div class="hint" style="margin-bottom:8px">যে প্রোডাক্ট স্টকে আছে তার ব্যাচ নম্বর ও QR বানাও। Pack করলে এটা নিজে হয়ে যায়।</div>' +
-      sel('bn-p', 'প্রোডাক্ট', items.map(i => [i.id, i.name + ' (স্টক ' + qf(i.stock) + ')']), it.id) +
-      sel('bn-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bn-s" data-wt="bn-w" data-q="bn-q" ') +
-      sel('bn-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + bcWtSelect('bn-w', bcWeightCode(it, false, c), c) + sel('bn-q', 'কোয়ালিটি', bcOpts(bcQuals(c)), l.q || '') +
-      fld('bn-n', 'এই ব্যাচে কয়টা প্যাকেট', Math.max(it.stock, 0) || '', 'number', '0') +
-      '<button class="btn primary block" data-act="bcNewSave">বারকোড বানাও</button>');
+    openSheet('<h2>New batch</h2><div class="hint" style="margin-bottom:8px">Make a batch number and QR for a product that is in stock. This happens automatically when you Pack.</div>' +
+      sel('bn-p', 'Product', items.map(i => [i.id, i.name + ' (stock ' + qf(i.stock) + ')']), it.id) +
+      sel('bn-c', 'Category', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bn-s" data-wt="bn-w" data-q="bn-q" ') +
+      sel('bn-s', 'Sub-category', bcSubOpts(c), l.s || '') + bcWtSelect('bn-w', bcWeightCode(it, false, c), c) + sel('bn-q', 'Quality', bcOpts(bcQuals(c)), l.q || '') +
+      fld('bn-n', 'Packets in this batch', Math.max(it.stock, 0) || '', 'number', '0') +
+      '<button class="btn primary block" data-act="bcNewSave">Make barcode</button>');
     const p = $('#bn-p'); if (p) p.setAttribute('data-bc', 'prod');
   }
 
   /* the card inside the Pack screen */
   function bcPackCard() {
     const d = bcd(), rr = S.pack && D.item(S.pack.rawId), l = (rr && rr.bcat) || d.last || {}, c = l.c || d.cats[0][0];
-    return '<div class="card"><h3>বারকোড</h3><div class="field"><label><input type="checkbox" id="bp-on" checked style="width:auto;height:auto"> Pack করার সাথে সাথে ব্যাচ QR বানাও</label></div>' +
-      sel('bp-c', 'ক্যাটাগরি', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bp-s" data-q="bp-q" ') +
-      sel('bp-s', 'সাব-ক্যাটাগরি', bcSubOpts(c), l.s || '') + sel('bp-q', 'কোয়ালিটি', bcOpts(bcQuals(c)), l.q || '') +
-      '<div class="hint">ওজন প্যাকেটের সাইজ দেখে নিজে বসবে। ব্যাচ নম্বর নিজে বাড়বে।</div></div>';
+    return '<div class="card"><h3>Barcode</h3><div class="field"><label><input type="checkbox" id="bp-on" checked style="width:auto;height:auto"> Make a batch QR as soon as you Pack</label></div>' +
+      sel('bp-c', 'Category', bcOpts(d.cats), c).replace('<select ', '<select data-bc="cat" data-sub="bp-s" data-q="bp-q" ') +
+      sel('bp-s', 'Sub-category', bcSubOpts(c), l.s || '') + sel('bp-q', 'Quality', bcOpts(bcQuals(c)), l.q || '') +
+      '<div class="hint">Weight is filled from the packet size. The batch number increases automatically.</div></div>';
   }
   function bcReadPack() {
     const on = $('#bp-on');
@@ -3725,7 +3774,7 @@
     });
     return out;
   }
-  const bcPackDoneHtml = list => list.length ? '<div class="card" style="padding:8px 12px"><h3>বারকোড ব্যাচ</h3>' + list.map(b => '<div class="row" data-act="bcOpen" data-c="' + b.code + '"><div class="ico gold">' + ic('tag') + '</div><div class="main"><div class="t">' + bcFmt(b.code) + '</div><div class="s">' + esc((D.item(b.itemId) || {}).name || '') + ' · ' + qf(b.qty) + ' পিস · QR দেখতে চাপো</div></div></div>').join('') + '</div>' : '';
+  const bcPackDoneHtml = list => list.length ? '<div class="card" style="padding:8px 12px"><h3>Barcode batches</h3>' + list.map(b => '<div class="row" data-act="bcOpen" data-c="' + b.code + '"><div class="ico gold">' + ic('tag') + '</div><div class="main"><div class="t">' + bcFmt(b.code) + '</div><div class="s">' + esc((D.item(b.itemId) || {}).name || '') + ' · ' + qf(b.qty) + ' pcs · tap to see the QR</div></div></div>').join('') + '</div>' : '';
 
   /* scanning */
   async function bcNativeScan() {
@@ -3748,12 +3797,12 @@
       let stream = null, stop = false, tmr = null, track = null, fz = null;
       const end = v => { if (stop) return; stop = true; clearInterval(tmr); clearInterval(fz); try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) { } closeSheet(); done(v || ''); };
       S.bcEnd = end;
-      openSheet('<h2>বারকোড স্ক্যান</h2><div style="position:relative"><video id="bs-v" playsinline muted autoplay data-act="bcFocus" style="width:100%;height:56vh;object-fit:cover;border-radius:12px;background:#000;display:block"></video>' +
+      openSheet('<h2>Scan barcode</h2><div style="position:relative"><video id="bs-v" playsinline muted autoplay data-act="bcFocus" style="width:100%;height:56vh;object-fit:cover;border-radius:12px;background:#000;display:block"></video>' +
         '<div style="position:absolute;left:8%;right:8%;top:50%;height:0;border-top:2px solid rgba(255,60,60,.9);pointer-events:none"></div>' +
         '<div style="position:absolute;left:6%;right:6%;top:30%;bottom:30%;border:2px solid rgba(255,255,255,.7);border-radius:12px;pointer-events:none"></div></div>' +
-        '<div class="mut" id="bs-m" style="margin:6px 0">ক্যামেরা খুলছে...</div>' +
-        '<div id="bs-ctl" style="display:none;gap:10px;align-items:center;margin-bottom:8px"><button class="btn sm ghost" data-act="bcZ" data-d="-1">−</button><input id="bs-z" type="range" style="flex:1"><button class="btn sm ghost" data-act="bcZ" data-d="1">+</button><button class="btn sm ghost" data-act="bcTorch" id="bs-tb">টর্চ</button></div>' +
-        '<div class="field"><label>অথবা কোডের ১১ সংখ্যা লেখো</label><input id="bs-t" inputmode="numeric" placeholder="01020301001"></div><div class="btns"><button class="btn ghost" data-act="bcWebEnd">বন্ধ</button><button class="btn primary" data-act="bcWebOk">ঠিক আছে</button></div>');
+        '<div class="mut" id="bs-m" style="margin:6px 0">Opening the camera...</div>' +
+        '<div id="bs-ctl" style="display:none;gap:10px;align-items:center;margin-bottom:8px"><button class="btn sm ghost" data-act="bcZ" data-d="-1">−</button><input id="bs-z" type="range" style="flex:1"><button class="btn sm ghost" data-act="bcZ" data-d="1">+</button><button class="btn sm ghost" data-act="bcTorch" id="bs-tb">Torch</button></div>' +
+        '<div class="field"><label>Or type the 11-digit code</label><input id="bs-t" inputmode="numeric" placeholder="01020301001"></div><div class="btns"><button class="btn ghost" data-act="bcWebEnd">Close</button><button class="btn primary" data-act="bcWebOk">OK</button></div>');
       (async () => {
         try {
           const dets = [];
@@ -3778,7 +3827,7 @@
           } else { const ctl = $('#bs-ctl'); if (ctl && cap.torch) { ctl.style.display = 'flex'; ['#bs-z'].forEach(q => { const e = $(q); if (e) e.style.display = 'none'; }); } }
           S.bcTrack = track;
           const v = $('#bs-v'); if (!v) return stop || end('');
-          v.srcObject = stream; await v.play(); $('#bs-m').textContent = 'ফোন সোজা রেখে বারকোড বক্সের মধ্যে ধরো। ফোকাস না হলে ছবিতে ট্যাপ করো';
+          v.srcObject = stream; await v.play(); $('#bs-m').textContent = 'Hold the phone upright and keep the barcode inside the box. Tap the picture if it is not focused';
           fz = setInterval(refocus, 2500);
           let busy = false;
           tmr = setInterval(async () => {
@@ -3796,7 +3845,7 @@
           }, 120);
         } catch (e) {
           if (tryNative && !stop) { const n = await bcNativeScan(); if (n && !stop) return end(n.v); }
-          const m = $('#bs-m'); if (m) m.textContent = 'এই ফোনে ক্যামেরা স্ক্যান চালু করা গেল না। নিচে কোড লিখে দাও।';
+          const m = $('#bs-m'); if (m) m.textContent = 'Camera scan could not start on this phone. Type the code below.';
         }
       })();
     });
@@ -3804,15 +3853,15 @@
   function bcPick(text) {
     return new Promise(res => {
       const code = bcParse(text), b = code && bcFind(code);
-      if (!b) { toast('এই বারকোড আমাদের ব্যাচের নয়', 1); return res('bad'); }
+      if (!b) { toast('This barcode is not one of our batches', 1); return res('bad'); }
       const it = D.item(b.itemId);
-      if (!it) { toast('এই ব্যাচের প্রোডাক্ট আর নেই', 1); return res('bad'); }
+      if (!it) { toast('The product of this batch no longer exists', 1); return res('bad'); }
       const inBill = S.bill ? S.bill.lines.filter(l => l.bc === code).reduce((s, l) => s + num(l.qty), 0) : 0, avail = D.r3(bcLeft(b) - inBill);
-      if (avail <= 0) { toast('এই ব্যাচের সব প্যাকেট বিক্রি হয়ে গেছে', 1); return res('bad'); }
+      if (avail <= 0) { toast('All packets of this batch are sold', 1); return res('bad'); }
       S.bcR = { res, code, avail, q: 1 };
-      openSheet('<h2>' + esc(it.name) + '</h2><div class="mut">' + esc(bcTitle(code)) + ' · ব্যাচ ' + code.slice(8) + '</div><div class="mut" style="margin:4px 0 10px">বাকি ' + qf(avail) + ' · দাম ' + money(it.price || 0) + '</div>' +
+      openSheet('<h2>' + esc(it.name) + '</h2><div class="mut">' + esc(bcTitle(code)) + ' · batch ' + code.slice(8) + '</div><div class="mut" style="margin:4px 0 10px">Left ' + qf(avail) + ' · price ' + money(it.price || 0) + '</div>' +
         '<div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:10px 0 16px"><button class="btn ghost" data-act="bcQ" data-d="-1" style="font-size:24px;width:56px">−</button><b id="bcq" style="font-size:30px;min-width:50px;text-align:center">1</b><button class="btn ghost" data-act="bcQ" data-d="1" style="font-size:24px;width:56px">+</button></div>' +
-        '<button class="btn primary block" data-act="bcAdd" data-more="1">বিলে যোগ করো, আবার স্ক্যান</button><button class="btn block" style="margin-top:8px" data-act="bcAdd" data-more="0">বিলে যোগ করো</button><button class="btn ghost block" style="margin-top:8px" data-act="bcSkip">বাতিল</button>');
+        '<button class="btn primary block" data-act="bcAdd" data-more="1">Add to bill, scan again</button><button class="btn block" style="margin-top:8px" data-act="bcAdd" data-more="0">Add to bill</button><button class="btn ghost block" style="margin-top:8px" data-act="bcSkip">Cancel</button>');
     });
   }
   function bcAddToBill(code, q) {
@@ -3822,7 +3871,7 @@
     if (ex) ex.qty = String(num(ex.qty) + q);
     else S.bill.lines.push({ itemId: it.id, qty: String(q), unit: it.unit, rate: it.price || '', bc: code });
     if (cur.n === 'bill' && $('#lines')) { $('#lines').innerHTML = sellLines('bill'); UPD.bill(); }
-    toast(it.name + ' × ' + q + ' যোগ হলো');
+    toast(it.name + ' × ' + q + ' added');
   }
 
   Object.assign(ACT, {
@@ -3831,33 +3880,33 @@
     bcImg(el) { bcShare(el.dataset.c, !!el.dataset.s); },
     async bcDel(el) {
       const c = el.dataset.c; closeSheet();
-      const ok = await confirmSheet({ title: 'এই ব্যাচ মুছবে?', text: 'শুধু বারকোড ব্যাচের হিসাব যাবে। স্টক বদলাবে না।', ok: 'মুছো', danger: true });
+      const ok = await confirmSheet({ title: 'Delete this batch?', text: 'Only the barcode batch record is removed. Stock does not change.', ok: 'Delete', danger: true });
       if (!ok) return;
       const d = bcd(); d.batches = d.batches.filter(b => b.code !== c); bcSave(); draw(true);
     },
     bcNewSave() {
       try {
         const id = $('#bn-p').value, it = D.item(id), qty = num($('#bn-n').value);
-        if (!it) return toast('প্রোডাক্ট বেছে নাও', 1);
-        if (qty <= 0) return toast('প্যাকেটের সংখ্যা লেখো', 1);
+        if (!it) return toast('Choose a product', 1);
+        if (qty <= 0) return toast('Enter the number of packets', 1);
         const b = bcCreate(id, $('#bn-c').value, $('#bn-s').value, $('#bn-w').value, $('#bn-q').value, qty);
         closeSheet(); draw(true); bcOpenSheet(b.code);
       } catch (e) { toast(e.message, 1); }
     },
-    bcSaveAll() { if (bcSavePage(false)) toast('সব সেভ হলো'); },
+    bcSaveAll() { if (bcSavePage(false)) toast('All saved'); },
     bcOpenCat(el) { bcSavePage(true); S.bcLC = el.dataset.c; draw(true); },
     bcAddEnt(el) {
       const k = el.dataset.k; bcSavePage(true); const arr = bcList(k);
       const code = bcP2(Math.max.apply(null, arr.map(a => +a[0]).concat([0])) + 1);
-      if (+code > 99) return toast('৯৯টার বেশি হবে না', 1);
-      arr.push([code, k.indexOf('wts:') === 0 ? '1' + bcWtUnit(arr) : 'নতুন ' + code]);
+      if (+code > 99) return toast('Cannot be more than 99', 1);
+      arr.push([code, k.indexOf('wts:') === 0 ? '1' + bcWtUnit(arr) : 'New ' + code]);
       if (k === 'cats') bcd().subs[code] = [];
       bcSave(); draw(true);
     },
     bcDelEnt(el) {
       const k = el.dataset.k, i = +el.dataset.i; bcSavePage(true); const arr = bcList(k), a = arr[i]; if (!a) return;
       const used = k === 'cats' ? bcUsed(0, a[0]) : k.indexOf('subs:') === 0 ? bcUsed(2, a[0], k.slice(5)) : k.indexOf('wts:') === 0 ? bcUsed(4, a[0], k.slice(4)) : bcUsed(6, a[0], k.slice(6));
-      if (used) return toast('এই কোডে ব্যাচ বানানো আছে, মুছা যাবে না', 1);
+      if (used) return toast('Batches exist for this code, it cannot be deleted', 1);
       arr.splice(i, 1);
       if (k === 'cats') delete bcd().subs[a[0]];
       bcSave(); draw(true);
@@ -3880,10 +3929,10 @@
     },
     bcSkip() { const r = S.bcR; S.bcR = null; closeSheet(); if (r) r.res('skip'); },
     bcWebEnd() { if (S.bcEnd) S.bcEnd(''); },
-    async bcFocus() { try { S.bcRefocus && await S.bcRefocus(); toast('ফোকাস করছি'); } catch (e) { } },
+    async bcFocus() { try { S.bcRefocus && await S.bcRefocus(); toast('Focusing'); } catch (e) { } },
     bcZ(el) { const z = $('#bs-z'); if (!z) return; const d = +el.dataset.d, st = Math.max(+z.step || 0.1, (+z.max - +z.min) / 10); z.value = Math.min(+z.max, Math.max(+z.min, +z.value + d * st)); z.oninput && z.oninput(); },
-    async bcTorch() { try { S.bcTorchOn = !S.bcTorchOn; await S.bcTrack.applyConstraints({ advanced: [{ torch: S.bcTorchOn }] }); } catch (e) { toast('এই ফোনে টর্চ চালানো গেল না', 1); } },
-    bcWebOk() { const v = ($('#bs-t') || {}).value; if (!bcParse(v)) return toast('১১ সংখ্যার কোড লেখো', 1); if (S.bcEnd) S.bcEnd(v); }
+    async bcTorch() { try { S.bcTorchOn = !S.bcTorchOn; await S.bcTrack.applyConstraints({ advanced: [{ torch: S.bcTorchOn }] }); } catch (e) { toast('Torch could not be turned on in this phone', 1); } },
+    bcWebOk() { const v = ($('#bs-t') || {}).value; if (!bcParse(v)) return toast('Type the 11-digit code', 1); if (S.bcEnd) S.bcEnd(v); }
   });
 
   document.addEventListener('change', e => {
@@ -3904,7 +3953,7 @@
       if (w && it) w.value = bcWeightCode(it, false, ($('#bn-c') || {}).value);
       if (n && it) n.value = Math.max(it.stock, 0) || '';
     } else if (k === 'wunit') {
-      document.querySelectorAll('.bc-u').forEach(e => { e.textContent = t.value === 'pcs' ? 'পিস' : t.value; });
+      document.querySelectorAll('.bc-u').forEach(e => { e.textContent = t.value === 'pcs' ? 'pcs' : t.value; });
     } else if (k === 'lcat') { S.bcLC = t.value; draw(true); }
   });
 
@@ -3922,9 +3971,9 @@
   function catOpts(arr, v, blank) { return '<option value="">' + blank + '</option>' + arr.map(a => '<option value="' + esc(a[0]) + '"' + (a[0] === v ? ' selected' : '') + '>' + esc(a[1]) + '</option>').join(''); }
   function catSel(pre, cur) {
     const d = bcd(), c = (cur && cur.c) || '';
-    return '<div class="field catbox"><label>ক্যাটাগরি</label><select id="' + pre + '-c" data-bcc="' + pre + '">' + catOpts(d.cats, c, '— বাছাই করোনি —') + '</select>' +
-      '<div class="two" style="margin-top:8px"><select id="' + pre + '-s" data-bcc2="' + pre + '">' + catOpts(c ? (d.subs[c] || []) : [], (cur && cur.s) || '', 'সাব-ক্যাটাগরি') + '</select>' +
-      '<select id="' + pre + '-q" data-bcc2="' + pre + '">' + catOpts(c ? bcQuals(c) : [], (cur && cur.q) || '', 'কোয়ালিটি') + '</select></div></div>';
+    return '<div class="field catbox"><label>Category</label><select id="' + pre + '-c" data-bcc="' + pre + '">' + catOpts(d.cats, c, '— not selected —') + '</select>' +
+      '<div class="two" style="margin-top:8px"><select id="' + pre + '-s" data-bcc2="' + pre + '">' + catOpts(c ? (d.subs[c] || []) : [], (cur && cur.s) || '', 'Sub-category') + '</select>' +
+      '<select id="' + pre + '-q" data-bcc2="' + pre + '">' + catOpts(c ? bcQuals(c) : [], (cur && cur.q) || '', 'Quality') + '</select></div></div>';
   }
   function catRead(pre) {
     const c = $('#' + pre + '-c');
@@ -3936,12 +3985,12 @@
     const t = e.target;
     if (t.dataset.bcc) {
       const pre = t.dataset.bcc, d = bcd(), c = t.value, s = $('#' + pre + '-s'), q = $('#' + pre + '-q');
-      if (s) s.innerHTML = catOpts(c ? (d.subs[c] || []) : [], '', 'সাব-ক্যাটাগরি');
-      if (q) q.innerHTML = catOpts(c ? bcQuals(c) : [], '', 'কোয়ালিটি');
+      if (s) s.innerHTML = catOpts(c ? (d.subs[c] || []) : [], '', 'Sub-category');
+      if (q) q.innerHTML = catOpts(c ? bcQuals(c) : [], '', 'Quality');
       catStore(pre);
     } else if (t.dataset.bcc2) catStore(t.dataset.bcc2);
   });
-  const catUnnamed = 'ক্যাটাগরি ছাড়া';
+  const catUnnamed = 'No category';
   /* stock list grouped by category, then sub-category */
   const stockList = () => {
     const f = S.flt.stock, q = (S.q.stock || '').toLowerCase();
@@ -3971,7 +4020,7 @@
     return keys.map(k => {
       const x = o[k];
       return '<div class="card"><h3>' + esc(x.c ? catName(x.c) : catUnnamed) + ' <small>Sold ' + money(D.r2(x.amt)) + ' · Profit ' + money(D.r2(x.amt - x.cost)) + '</small></h3>' +
-        Object.keys(x.subs).sort((a, b) => x.subs[b].amt - x.subs[a].amt).map(sk => { const y = x.subs[sk]; return '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(sk === '~' ? 'সাব-ক্যাটাগরি ছাড়া' : catSub(y.c)) + '</div><div class="s">Profit ' + money(D.r2(y.amt - y.cost)) + '</div></div><div class="end"><b>' + money(D.r2(y.amt)) + '</b></div></div>'; }).join('') + '</div>';
+        Object.keys(x.subs).sort((a, b) => x.subs[b].amt - x.subs[a].amt).map(sk => { const y = x.subs[sk]; return '<div class="row" style="cursor:default"><div class="main"><div class="t">' + esc(sk === '~' ? 'No sub-category' : catSub(y.c)) + '</div><div class="s">Profit ' + money(D.r2(y.amt - y.cost)) + '</div></div><div class="end"><b>' + money(D.r2(y.amt)) + '</b></div></div>'; }).join('') + '</div>';
     }).join('');
   }
 
@@ -4007,14 +4056,14 @@
     } else if (t.id === 'asstPdf' && t.files[0]) {
       const f = t.files[0], pr = $('#asst-prog');
       t.value = '';
-      if (pr) pr.textContent = '⏳ পড়ছি… ' + f.name;
+      if (pr) pr.textContent = '⏳ Reading… ' + f.name;
       cmReadPdf(f).then(txt => {
         const l = (D.state.settings.asstDocs || []).slice(), room = CM_DOC_MAX - cmDocChars('asstDocs');
-        if (room < 500) throw new Error('জায়গা ভর্তি। আগে একটা PDF মুছো');
+        if (room < 500) throw new Error('Storage is full. Delete a PDF first');
         const text = txt.slice(0, Math.min(CM_DOC_EACH, room));
         l.push({ id: 'a' + Date.now(), name: f.name.replace(/\.pdf$/i, '').slice(0, 80), text, at: new Date().toISOString() });
         D.saveSettings({ asstDocs: l });
-        toast('PDF শিখে নিলাম ✔' + (text.length < txt.length ? ' (বড়, শুরুর অংশ নিলাম)' : '')); draw(true);
+        toast('PDF learned ✔' + (text.length < txt.length ? ' (large, took the first part)' : '')); draw(true);
       }).catch(e => { if (pr) pr.textContent = ''; toast(e.message, 1); });
     } else if (t.id === 'logoFile' && t.files[0]) {
       const r = new FileReader();
@@ -4096,10 +4145,10 @@
 
   /* ---------- first-run checklist: the app stays closed until every job is done ---------- */
   const SETUP = [
-    { id: 'pin', t: 'মালিকের PIN বসাও', n: 'এই ৪ সংখ্যার PIN ছাড়া অ্যাপ খুলবে না। বসানোর পর একটা রিকভারি কোড দেবে, কাগজে লিখে রাখো।', ok: () => window.Lock.isOn(), body: () => '<button class="btn primary block" data-act="suPin">PIN বসাও</button>' },
-    { id: 'key', t: 'Voice key বসাও', n: 'সহকারীর ভয়েস আর চ্যাটের জন্য তোমার নিজের key এখানে বসাও। অন্য কোথাও পাঠিও না।', ok: () => !!(D.state.settings.geminiKey || '').trim(), body: () => '<div class="field"><input id="su-key" type="password" autocomplete="off" placeholder="key এখানে বসাও"></div><button class="btn primary block" data-act="suKey">যাচাই করে রাখো</button>' },
-    { id: 'staff', t: 'স্টাফ PIN (কাস্টমার মোডের)', n: 'কাউন্টারের স্টাফ কাস্টমার মোড বন্ধ করতে এই ৬ সংখ্যার PIN দেবে। মালিকের PIN থেকে আলাদা রাখো।', ok: () => window.SLock.isOn(), body: () => '<button class="btn primary block" data-act="suStaff">স্টাফ PIN বসাও</button>' },
-    { id: 'names', t: 'স্টাফ ও মালিকের নাম', n: 'কেউ "আমি রহিম বলছি" বললে তবেই সহকারী কাস্টমারের তথ্য দেবে। নাম প্রতি লাইনে একজন, সর্বোচ্চ ৬ জন।', ok: () => (D.state.settings.privLock || []).length > 0, body: () => '<div class="field"><textarea id="su-names" rows="3" style="width:100%" placeholder="যেমন:\nরহিম\nকরিম"></textarea></div><button class="btn primary block" data-act="suNames">নাম রাখো</button>' }
+    { id: 'pin', t: 'Set the owner PIN', n: 'The app will not open without this 4-digit PIN. After you set it, a recovery code is shown, write it on paper.', ok: () => window.Lock.isOn(), body: () => '<button class="btn primary block" data-act="suPin">Set PIN</button>' },
+    { id: 'key', t: 'Set the Voice key', n: 'Enter your own key here for the assistant voice and chat. Do not send it anywhere else.', ok: () => !!(D.state.settings.geminiKey || '').trim(), body: () => '<div class="field"><input id="su-key" type="password" autocomplete="off" placeholder="Enter the key here"></div><button class="btn primary block" data-act="suKey">Verify and save</button>' },
+    { id: 'staff', t: 'Staff PIN (for Customer mode)', n: 'Counter staff enter this 6-digit PIN to turn Customer mode off. Keep it different from the owner PIN.', ok: () => window.SLock.isOn(), body: () => '<button class="btn primary block" data-act="suStaff">Set Staff PIN</button>' },
+    { id: 'names', t: 'Staff and owner names', n: 'The assistant gives customer details only when someone says "I am Rahim". One name per line, up to 6 people.', ok: () => (D.state.settings.privLock || []).length > 0, body: () => '<div class="field"><textarea id="su-names" rows="3" style="width:100%" placeholder="e.g.:\nRahim\nKarim"></textarea></div><button class="btn primary block" data-act="suNames">Save names</button>' }
   ];
   const SU = { id: '', n: -1 };
   function suClose() { const e = $('#setup'); if (e) e.remove(); SU.id = ''; SU.n = -1; }
@@ -4112,8 +4161,8 @@
     if (el && SU.id === cur.id && SU.n === left.length) return;
     if (!el) { el = document.createElement('div'); el.id = 'setup'; document.body.appendChild(el); }
     SU.id = cur.id; SU.n = left.length;
-    el.innerHTML = '<div class="su-card"><h2>শুরুর কাজ · ' + (SETUP.length - left.length + 1) + '/' + SETUP.length + '</h2><div class="su-dots">' + SETUP.map(x => '<i class="' + (x.ok() ? 'on' : '') + '"></i>').join('') + '</div><h3>' + esc(cur.t) + '</h3><p>' + esc(cur.n) + '</p>' + cur.body() +
-      (left.length > 1 ? '<div class="su-next">এরপর: ' + left.slice(1).map(x => esc(x.t)).join(' · ') + '</div>' : '') + '<div class="su-next">সবগুলো শেষ হলে তবেই অ্যাপ চলবে।</div></div>';
+    el.innerHTML = '<div class="su-card"><h2>Setup · ' + (SETUP.length - left.length + 1) + '/' + SETUP.length + '</h2><div class="su-dots">' + SETUP.map(x => '<i class="' + (x.ok() ? 'on' : '') + '"></i>').join('') + '</div><h3>' + esc(cur.t) + '</h3><p>' + esc(cur.n) + '</p>' + cur.body() +
+      (left.length > 1 ? '<div class="su-next">Next: ' + left.slice(1).map(x => esc(x.t)).join(' · ') + '</div>' : '') + '<div class="su-next">The app works only after all of them are done.</div></div>';
   }
   window.Lock.onChange = () => { draw(true); setupCheck(); };
   window.SLock.onChange = () => { draw(true); setupCheck(); };

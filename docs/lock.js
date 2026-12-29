@@ -28,7 +28,7 @@
     const p = bioPlug();
     if (!bioOn() || !p || !s || !s.bioOk || s.bioBusy) return;
     s.bioBusy = true;
-    p.verify({ title: 'আঙুলের ছাপ দাও', sub: s.title ? String(s.title).replace(/<[^>]*>/g, '') : '', neg: 'PIN দিয়ে খোলো' })
+    p.verify({ title: 'Place your finger', sub: s.title ? String(s.title).replace(/<[^>]*>/g, '') : '', neg: 'Use PIN' })
       .then(() => { s.bioBusy = false; if (step === s) s.bioOk(); })
       .catch(() => { s.bioBusy = false; });
   }
@@ -45,9 +45,9 @@
     if (!el) { el = document.createElement('div'); el.id = 'lockscr'; el.addEventListener('click', onTap); document.body.appendChild(el); }
     cover(true);
     el.innerHTML = '<h2>' + s.title + '</h2><p class="msg">' + (s.note || '') + '</p>' +
-      (s.code ? '<div class="code">' + s.code + '</div><button class="go" data-k="done">লিখে রেখেছি ✔</button>' :
+      (s.code ? '<div class="code">' + s.code + '</div><button class="go" data-k="done">I have written it ✔</button>' :
         '<div class="dots"></div><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, 'OK'].map(k => '<button data-k="' + k + '"' + (k === 'OK' ? ' class="ok"' : '') + '>' + k + '</button>').join('') + '</div>' +
-        (s.bioOk && bioOn() ? '<button class="link" data-k="bio">👆 আঙুলের ছাপ দিয়ে</button>' : '') + (s.forgot ? '<button class="link" data-k="forgot">PIN ভুলে গেছি</button>' : '') + (s.cancel ? '<button class="link" data-k="cancel">বাতিল</button>' : ''));
+        (s.bioOk && bioOn() ? '<button class="link" data-k="bio">👆 Use fingerprint</button>' : '') + (s.forgot ? '<button class="link" data-k="forgot">Forgot PIN</button>' : '') + (s.cancel ? '<button class="link" data-k="cancel">বাতিল</button>' : ''));
   }
   const msg = t => { const m = el && el.querySelector('.msg'); if (m) m.textContent = t; };
   const dots = () => { const d = el && el.querySelector('.dots'); if (d) d.textContent = '●'.repeat(entry.length); };
@@ -66,11 +66,11 @@
       dots();
       if (entry.length < s.len) return;
     }
-    if (entry.length !== s.len) return msg(s.len + ' সংখ্যা দাও');
+    if (entry.length !== s.len) return msg(s.len + ' digits needed');
     const code = entry;
     s.busy = true;
     try { await s.done(code); }
-    catch (x) { msg('সমস্যা হয়েছে: ' + x.message); }
+    catch (x) { msg('Problem: ' + x.message); }
     s.busy = false;
     if (step === s) { entry = ''; dots(); }
   }
@@ -78,13 +78,13 @@
   /* checks a PIN or recovery code; after 5 wrong tries you must wait */
   async function check(code, field) {
     const v = read(), wait = Math.ceil(((v.until || 0) - Date.now()) / 1000);
-    if (wait > 0) { msg(wait + ' সেকেন্ড অপেক্ষা করো'); return false; }
+    if (wait > 0) { msg(wait + ' seconds, please wait'); return false; }
     const ok = await scramble(code, v.salt) === v[field];
     if (ok) { v.fails = 0; v.until = 0; }
     else {
       v.fails = (v.fails || 0) + 1;
       if (v.fails >= 5) v.until = Date.now() + Math.min(30000 * (v.fails - 4), 300000);
-      msg(v.fails >= 5 ? 'অনেকবার ভুল হলো, একটু অপেক্ষা করো' : 'ভুল হয়েছে');
+      msg(v.fails >= 5 ? 'Too many wrong tries, please wait' : 'Wrong PIN');
     }
     write(v);
     return ok;
@@ -94,20 +94,20 @@
   function lockNow() {
     if (!isOn()) return;
     if (root.onAppLock) root.onAppLock();
-    const s = { title: '🔒 PIN দাও', note: '', len: LEN, forgot: true, bioOk: unlock, done: async c => { if (await check(c, 'hash')) unlock(); } };
+    const s = { title: '🔒 Enter PIN', note: '', len: LEN, forgot: true, bioOk: unlock, done: async c => { if (await check(c, 'hash')) unlock(); } };
     show(s); bioTry(s);
   }
   function recover() {
-    show({ title: 'রিকভারি কোড', note: 'PIN বসানোর সময় যে ৮ সংখ্যার কোড লিখে রেখেছিলে', len: 8, done: async c => { if (await check(c, 'rhash')) newPin(false); } });
+    show({ title: 'Recovery code', note: 'The 8-digit code you wrote down when you set the PIN', len: 8, done: async c => { if (await check(c, 'rhash')) newPin(false); } });
   }
   function newPin(canCancel, onCancel) {
-    show({ title: 'নতুন PIN', note: (LEN === 6 ? '৬' : '৪') + ' সংখ্যা দাও', len: LEN, cancel: canCancel, onCancel, done: async first => {
-      show({ title: 'আবার দাও', note: 'একই PIN আর একবার', len: LEN, cancel: canCancel, onCancel, done: async again => {
-        if (again !== first) { newPin(canCancel, onCancel); return msg('দুটো মেলেনি, আবার দাও'); }
+    show({ title: 'New PIN', note: (LEN === 6 ? '6' : '4') + ' digits needed', len: LEN, cancel: canCancel, onCancel, done: async first => {
+      show({ title: 'Enter again', note: 'The same PIN once more', len: LEN, cancel: canCancel, onCancel, done: async again => {
+        if (again !== first) { newPin(canCancel, onCancel); return msg('They do not match, enter again'); }
         const salt = hex(rand(16)), code = Array.from(rand(8), b => b % 10).join('');
         const v = { salt, hash: await scramble(first, salt), rhash: await scramble(code, salt), fails: 0, until: 0 };
         if (LEN === 6) { write(v); unlock(); if (Lock.onChange) Lock.onChange(); return; } // staff PIN: the owner can always set a new one, no recovery code
-        show({ title: 'রিকভারি কোড', note: 'PIN ভুলে গেলে এটা লাগবে। কাগজে লিখে রাখো, আর দেখানো হবে না।', code, done: () => {
+        show({ title: 'Recovery code', note: 'You need this if you forget the PIN. Write it on paper, it will not be shown again.', code, done: () => {
           write(v); unlock();
           if (Lock.onChange) Lock.onChange();
         } });
@@ -115,14 +115,14 @@
     } });
   }
   function askOld(then) {
-    const s = { title: 'এখনকার PIN', note: '', len: LEN, cancel: true, bioOk: then, done: async c => { if (await check(c, 'hash')) then(); } };
+    const s = { title: 'Current PIN', note: '', len: LEN, cancel: true, bioOk: then, done: async c => { if (await check(c, 'hash')) then(); } };
     show(s); bioTry(s);
   }
 
   /* asks the PIN once; true if right, false if cancelled. When no PIN is set yet it asks to make one first. */
   function ask(title, note) {
     return new Promise(res => {
-      const go = () => { const s = { title: title || 'PIN দাও', note: note || '', len: LEN, cancel: true, onCancel: () => res(false), bioOk: () => { close(); res(true); }, done: async c => { if (await check(c, 'hash')) { close(); res(true); } } }; show(s); bioTry(s); };
+      const go = () => { const s = { title: title || 'Enter PIN', note: note || '', len: LEN, cancel: true, onCancel: () => res(false), bioOk: () => { close(); res(true); }, done: async c => { if (await check(c, 'hash')) { close(); res(true); } } }; show(s); bioTry(s); };
       if (!isOn()) {
         const prev = Lock.onChange; Lock.onChange = () => { Lock.onChange = prev; if (prev) prev(); res(true); };
         newPin(true, () => res(false));
@@ -142,7 +142,7 @@
       isOn: () => LS.getItem(BIO) === '1',
       supported: () => { const p = bioPlug(); return p ? p.available().then(r => !!(r && r.ok)).catch(() => false) : Promise.resolve(false); },
       /* turning on needs one real fingerprint now, so we know it works */
-      enable: () => { const p = bioPlug(); if (!p) return Promise.reject(new Error('ফিঙ্গারপ্রিন্ট শুধু অ্যাপে চলে')); return p.verify({ title: 'ছাপ চালু করতে আঙুল দাও', sub: '', neg: 'বাতিল' }).then(() => LS.setItem(BIO, '1')); },
+      enable: () => { const p = bioPlug(); if (!p) return Promise.reject(new Error('Fingerprint works only in the app')); return p.verify({ title: 'Place your finger to turn it on', sub: '', neg: 'Cancel' }).then(() => LS.setItem(BIO, '1')); },
       disable: () => LS.removeItem(BIO)
     }
   };

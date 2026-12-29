@@ -27,7 +27,7 @@
     return out;
   }
 
-  const GROUPS = [['bn', 'বাংলা', v => /^bn/i.test(v.lang)], ['hi', 'হিন্দি', v => /^hi/i.test(v.lang)], ['en', 'ইংরেজি (ভারত)', v => /^en-IN/i.test(v.lang)], ['basic', 'বেসিক ১৪', v => !!v.basic], ['all', 'সব', () => true]];
+  const GROUPS = [['bn', 'Bengali', v => /^bn/i.test(v.lang)], ['hi', 'Hindi', v => /^hi/i.test(v.lang)], ['en', 'English (India)', v => /^en-IN/i.test(v.lang)], ['basic', 'Basic 14', v => !!v.basic], ['all', 'সব', () => true]];
   const filter = (list, group, q) => {
     const g = GROUPS.find(x => x[0] === group) || GROUPS[GROUPS.length - 1], k = String(q || '').trim().toLowerCase();
     return list.filter(v => g[2](v) && (!k || (v.name + ' ' + v.info).toLowerCase().includes(k)));
